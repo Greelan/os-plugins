@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10_1 - 2026-11-29
+
+- Channels hide everything Apprise masks, now including Gorush device tokens, LINE recipient IDs and an SMSEagle token given as user=.
+
 ## 1.10 - 2026-11-28
 
 - The channel dialog fills its fields from more URLs; an option Apprise decides per channel shows as not set.

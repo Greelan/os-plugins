@@ -127,8 +127,9 @@ LOCK = "/var/run/notify.lock"
 # Before raising it, also read each plugin for NO_DEFAULT (os-plugins-notes/tools/notify-default-audit.py
 # lists the code that sets each option left out), and confirm the Apprise internals this script uses still exist and behave
 # the same: plugins.url_to_dict and N_MGR, utils.parse's parse_qsd, parse_urls and VALID_URL_RE
-# (see apprise_view, check_url, query_pairs), email's AppriseSMTPController.sendmail, its _socket
-# and logger (see partly_sent) and PGP_MODES (see apprise1_notes), and that Apprise.notify still
+# (see apprise_view, check_url, query_pairs), that url() masks through the plugin's pprint (see
+# plugin_secrets), email's AppriseSMTPController.sendmail, its _socket
+# and logger (see partly_sent), and that Apprise.notify still
 # applies emojis before convert_between (see with_link); and that plugins still hold their settings
 # as attributes, which the dialog compares (see same_settings).
 FILE_ARGS_APPRISE = "2.3.0"
@@ -148,6 +149,7 @@ PRIVATE_TOKENS = {
     "NotifyBulkSMS": ("token_id",), "NotifyPlivo": ("auth_id", "token"), "NotifyLametric": ("app_token",),
     "NotifyBulkVS": ("user",), "NotifySMSC": ("user",), "NotifySerwerSMS": ("user",), "NotifyRocketChat": ("webhook",),
     "NotifyPagerDuty": ("source", "component"), "NotifyVoipms": ("from_phone",),
+    "NotifyGorush": ("targets",), "NotifyLine": ("targets",),
 }
 # option defaults Apprise declares but does not use with the option left out, shown as not set, for
 # Apprise to decide (by plugin class, subclasses included; None for every service). Some always
@@ -1994,23 +1996,11 @@ def apprise_services():
                 if label:
                     field.update(label=label[0], hint=label[1])
             options[str(key)] = field
-        # query names that carry a secret no option field masks: a private token or argument given
-        # by name, or an alias of one, e.g. Slack's and ntfy's token= or Exotel's key=
-        private = {str(k) for k, t in entry["details"]["tokens"].items() if t.get("private") or k in hidden}
-        private |= {str(k) for k, a in entry["details"]["args"].items() if a.get("private")}
-        # Apprise reads ?user=, ?pass= and ?password= as credentials
-        secrets = set(private) | {"user", "pass", "password"}
-        for key, arg in entry["details"]["args"].items():
-            alias = arg.get("alias_of")
-            targets = alias if isinstance(alias, (tuple, list)) else (alias,) if alias else ()
-            if arg.get("private") or any(str(t) in private for t in targets):
-                secrets.add(str(key).lower())
         # query names a template fills itself, e.g. Nextcloud Talk's ?secret={secret}
         filled = {k.lower() for t in templates for k in re.findall(r"[?&](\w+)=\{", t)}
         services[service_id] = {"id": service_id, "name": str(entry["service_name"]),
                                 "setup": str(entry.get("setup_url") or ""), "templates": templates,
-                                "tokens": tokens, "options": options,
-                                "secrets": secrets, "filled": filled}
+                                "tokens": tokens, "options": options, "filled": filled}
         for protocol in protocols:
             schemas.setdefault(protocol.lower(), service_id)
 
@@ -2200,11 +2190,6 @@ def apprise1_notes(url):
     qsd = results.get("qsd") or {}
     classes = plugin_classes(results.get("schema"))
     notes = []
-    if "NotifyEmail" in classes and apprise1_pgp(str(qsd.get("pgp") or "")):
-        notes.append("Apprise 2 reads pgp= as no, sign or encrypt; Apprise 1.13 read yes as encrypt.")
-    # as Apprise 1.13: an empty pgpkey= is ignored and pgppub= wins
-    if "NotifyEmail" in classes and qsd.get("pgpkey") and not qsd.get("pgppub"):
-        notes.append("Apprise no longer reads pgpkey=; give the public key as pgppub=.")
     # version= or v=, or a .../notify/{token} URL, which is version 1
     if "NotifyAppriseAPI" in classes and not results.get("version"):
         notes.append("Apprise 2 sends the configuration ID in a header; choose version 1 for an Apprise API "
@@ -2217,17 +2202,6 @@ def apprise1_notes(url):
         notes.append("Simplepush has moved to a new service, where a key for the previous one does not work; "
                      "give the API Token from the current Simplepush app.")
     return notes
-
-
-def apprise1_pgp(value):
-    """The PGP mode Apprise 1.13 read from a pgp= value that Apprise 2 refuses, or None: 1.13 took
-    a mode's start as 2 does, else a yes or no (parse_bool, which 2 keeps as it was). The migration
-    reads it the same (M1_0_1), which the tests hold it to."""
-    from apprise.plugins.email.base import PGP_MODES
-    from apprise.utils.parse import parse_bool
-    if value.lower() in ("", "none") or any(mode.startswith(value.lower()) for mode in PGP_MODES):
-        return None
-    return "encrypt" if parse_bool(value) else "no"
 
 
 def handed_over(path, prefix):
@@ -2273,38 +2247,36 @@ def run_parse(path):
     return described
 
 
-def secret_values(url, service, results):
-    """What Apprise reads from a URL as secrets, decoded: the values of the service's private tokens
-    and options, and the query's under a secret's name, a user name and a file's apart. Only those
-    standing alone in the URL count: one that is also, say, the user name shows there anyway, and
-    masking it would point it out."""
-    found: list = []
-    for field in [*service["tokens"].values(), *service["options"].values()]:
-        value = results.get(field["map_to"]) if field["private"] and field["type"] != "file" else None
-        found += value if isinstance(value, (list, tuple, set)) else [value]
-    files = {k for k, f in service["options"].items() if f["type"] == "file"}
-    found += [value for key, value in (results.get("qsd") or {}).items()
-              if key in service["secrets"] and key != "user" and key not in files]
-    found = [urllib.parse.unquote(str(value)) for value in found if value not in (None, "", KEY_MARKER)]
-    text = urllib.parse.unquote(url)
-    return {value for value in found if len(standing(value).findall(text)) <= 1}
-
-
 def standing(*values):
     """A pattern for any of the values standing alone, not as a part of a longer word or token; the
     first that matches at a place wins, so give the longest first."""
     return re.compile(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(re.escape(value) for value in values))
 
 
-def url_secrets(url):
-    """secret_values of a URL; none when Apprise cannot read it."""
+def plugin_secrets(plugin, url):
+    """What Apprise masks in its own URL, e.g. a token or a password, as the plugin holds it. Only
+    those standing alone in the URL count: one that is also, say, the user name shows there anyway,
+    and masking it would point it out."""
+    from apprise.url import URLBase
+    found = set()
+
+    def recorded(content, privacy=True, *args, **kwargs):
+        if privacy and isinstance(content, str) and content:
+            found.add(content)  # a plugin can show a value, e.g. PushWard's subtitle unless sealed
+        return URLBase.pprint(content, privacy, *args, **kwargs)
+    plugin.pprint = recorded
     try:
-        services, schemas = apprise_services()
-    except ImportError:
-        return set()  # nor send it
-    results = apprise_results(url)
-    service_id = schemas.get(str(results["schema"]).lower()) if results is not None else None
-    return secret_values(url, services[service_id], results) if service_id is not None else set()
+        plugin.url(privacy=True)
+    finally:
+        del plugin.pprint
+    text = urllib.parse.unquote(url)
+    return {value for value in found if len(standing(value).findall(text)) <= 1}
+
+
+def url_secrets(url):
+    """plugin_secrets of a URL; none when it is not given to Apprise."""
+    plugin = check_url(url)[0] if url else None
+    return plugin_secrets(plugin, url) if plugin is not None else set()
 
 
 def masked(text, secrets):
@@ -2354,8 +2326,9 @@ def describe_url(url, keep_secrets=False):
             else:
                 values[key] = value
     private = {key for key, field in {**service["tokens"], **service["options"]}.items() if field["private"]}
-    # a secret Apprise also copies into a plain field, e.g. ntfy's token into its user, stays out of it
-    secrets = secret_values(url, service, parsed)
+    # a private field's secret Apprise also copies into a plain field, e.g. ntfy's token into its
+    # user, stays out of it
+    secrets = plugin_secrets(plugin, url) & {s for k, v in values.items() if k in private for s in (v, *v.split(", "))}
     values = {k: v for k, v in values.items() if k in private or not secrets & {v, *v.split(", ")}}
     rebuilt = compose(service, values)[0]
     rebuilt = with_query(rebuilt, query_from(service, values)) if rebuilt is not None else None
@@ -2581,7 +2554,7 @@ def shown_url(plugin, url):
     """The saved URL as shown, not used: as typed, e.g. an address's @ rather than %40, with its
     secrets masked, also where Apprise leaves one; for a webhook
     receiver (PATH_SECRET) the path is left out too, since there the secret is often the path."""
-    shown = masked(urllib.parse.unquote(plugin.url(privacy=True).split("?", 1)[0]), url_secrets(url))
+    shown = masked(urllib.parse.unquote(plugin.url(privacy=True).split("?", 1)[0]), plugin_secrets(plugin, url))
     parts = urllib.parse.urlsplit(shown)
     if class_names(type(plugin)) & set(PATH_SECRET) and parts.path.strip("/"):
         shown = urllib.parse.urlunsplit((parts.scheme, parts.netloc, "/...", "", ""))

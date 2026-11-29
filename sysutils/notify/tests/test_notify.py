@@ -635,12 +635,41 @@ class StoredFiles(Case):
         for service_id, service in services.items():
             masked = set(re.findall(r"pprint\(\s*self\.(\w+)\s*,\s*privacy", inspect.getsource(N_MGR[service_id].url)))
             shown += [(service_id, k) for k, t in service["tokens"].items() if not t["private"] and t["map_to"] in masked]
+        # nor any other value it masks, e.g. Gorush's device tokens or LINE's user IDs among the targets
+        import apprise
+        for entry in apprise.Apprise().details()["schemas"]:
+            url = apprise_urls.build(entry, lambda u: notify.one_plugin(u)[0])
+            described = notify.describe_url(url) if url else {}
+            secrets = notify.url_secrets(url) if described.get("service") else set()
+            shown += [(described["service"], k) for k, v in described.get("fields", {}).items()
+                      if secrets & {v, *v.split(", ")}]
+        for url in ("gorush://push.example.com/devicetoken1", "line://channeltoken/Uabcdef0123456789"):
+            if "targets" in notify.describe_url(url)["fields"]:
+                shown.append((url, "targets"))
         self.assertEqual(shown, [], "add them to PRIVATE_TOKENS")
         self.assertNotIn("user", notify.describe_url("bulkvs://MyBulkUser:S3cretPassw0rd@15551234567/15557654321")["fields"])
         # and a token Apprise marks private under another name, e.g. Revolt's channel as target_channel
         described = notify.describe_url("revolt://BOTTOKENabcdefC/targetchan1")
         self.assertEqual((described["service"], described["fields"].get("targets"), "targets" in described["saved"]),
                          ("revolt", None, True))
+
+    def test_apprise_masks_only_through_pprint(self):
+        # plugin_secrets reads what Apprise masks from the plugin's pprint: with pprint masking
+        # nothing, the masked URL is the full one, for every service
+        import apprise
+        from apprise.url import URLBase
+        masked = []
+        for entry in apprise.Apprise().details()["schemas"]:
+            url = apprise_urls.build(entry, lambda u: notify.one_plugin(u)[0])
+            plugin = notify.one_plugin(url)[0] if url else None
+            if plugin is None:
+                continue
+            plugin.pprint = lambda content, privacy=True, *args, **kwargs: URLBase.pprint(content, False, *args, **kwargs)
+            if plugin.url(privacy=True) != plugin.url(privacy=False):
+                masked.append(url)
+        self.assertEqual(masked, [])
+        # a token Apprise reads from ?user=, which no field names
+        self.assertIn("S3CRETtoken", notify.url_secrets("smseagles://tok@example.com/+15551234567?user=S3CRETtoken"))
 
     def test_the_dialog_reads_options_as_apprise_does(self):
         # ; splits as & does, a key is read in lowercase and a value trimmed
@@ -1931,10 +1960,9 @@ class RefusedReason(Case):
         return handed_over(notify.run_parse if "parse" in request else notify.run_build, {"uuid": CHANNEL, **request})
 
     def test_typed(self):
-        note = "Apprise 2 reads pgp= as no, sign or encrypt; Apprise 1.13 read yes as encrypt."
         for request in ({"parse": 1}, {}):  # imported, or typed in the box
             self.assertEqual(self.request(**request, url="mailtos://u:p@example.com?to=a@example.com&pgp=yes")["error"],
-                             "The Email PGP mode specified (yes) is invalid. " + note)
+                             "The Email PGP mode specified (yes) is invalid.")
         self.assertIn("(secret123)", self.request(url=self.BAD)["error"], "a custom URL typed in the box")
 
     def test_saved(self):
@@ -1963,18 +1991,17 @@ class RefusedReason(Case):
             self.channel["url"] = self.BAD.replace("secret123", token)
             self.assertEqual(self.request(url="")["error"], "An invalid Stackfield webhook token was specified.", token)
 
-    def test_pgpkey_is_no_longer_read(self):
-        found = self.request(parse=1, url="mailtos://u:p@example.com?to=a@example.com&pgpkey=https://h/k.asc")
-        self.assertIn("pgppub=", found.get("error", ""))
-        self.assertNotIn("pgppub=", self.request(parse=1, url="json://h/x?pgpkey=x").get("error", ""), "email only")
-        # both said at once, though Apprise refuses the URL for its pgp=
-        found = self.request(parse=1, url="mailtos://u:p@example.com/a@example.com?pgpkey=https://h/k.asc&pgp=yes")
-        self.assertIn("(yes) is invalid", found["error"])
-        self.assertIn("pgppub=", found["error"])
-        # Apprise 1.13 also ignored an empty pgpkey= and took pgppub= over it, so nothing changes
-        for query in ["&pgpkey=", "&pgppub=https://h/p.asc&pgpkey=https://h/k.asc"]:
-            found = self.request(parse=1, url="mailtos://u:p@example.com?to=a@example.com" + query)
-            self.assertNotIn("pgppub=", found.get("error", ""), query)
+    def test_pgp_without_a_key_is_not_sent(self):
+        # Apprise no longer reads pgpkey=, and says so itself on Test instead of sending in plain text
+        from unittest import mock
+        from apprise.plugins.email import base
+        with mock.patch.object(base, "AppriseSMTPController") as smtp:
+            smtp.return_value.__enter__.return_value.sendmail.return_value = True
+            ok, error = notify.deliver({"uuid": CHANNEL, "url": "mailtos://u:p@example.com?to=a@example.com"
+                                        "&pgpkey=https://h/k.asc&pgp=encrypt"}, "t", "b", "info")
+        self.assertFalse(ok)
+        self.assertIn("PGP", error)
+        smtp.return_value.__enter__.return_value.sendmail.assert_not_called()
 
     def test_a_simplepush_key_needs_the_new_service(self):
         # Apprise 2 talks to Simplepush's new API, where a key for the previous one is no API Token
@@ -1986,6 +2013,16 @@ class Migration(unittest.TestCase):
     """The migration (M1_0_1, in PHP) reads a saved query as Apprise does: each part as parse_qsd
     reads it, and a pgp= value as Apprise 1.13 did (apprise1_pgp); its rewrites are checked against
     both Apprises in migration_test.php."""
+    @staticmethod
+    def apprise1_pgp(value):
+        """The PGP mode Apprise 1.13 read from a pgp= value that Apprise 2 refuses, or None: 1.13 took
+        a mode's start as 2 does, else a yes or no (parse_bool, which 2 keeps as it was)."""
+        from apprise.plugins.email.base import PGP_MODES
+        from apprise.utils.parse import parse_bool
+        if value.lower() in ("", "none") or any(mode.startswith(value.lower()) for mode in PGP_MODES):
+            return None
+        return "encrypt" if parse_bool(value) else "no"
+
     READER = """<?php
 require getenv('BOOTSTRAP');
 $read = function ($name, ...$args) {
@@ -2033,7 +2070,7 @@ echo json_encode($out);
             _, expected_key, expected_value = (notify.query_pairs(text) or [("", "", "")])[-1]
             expected = (expected_key if expected_key in names else None, expected_value)
             self.assertEqual((key if key in names else None, value), expected, text)
-            self.assertEqual(mode, notify.apprise1_pgp(expected_value), text)
+            self.assertEqual(mode, self.apprise1_pgp(expected_value), text)
 
 
 class Overflow(unittest.TestCase):
