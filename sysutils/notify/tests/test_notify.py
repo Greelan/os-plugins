@@ -3153,7 +3153,10 @@ class Hardening(unittest.TestCase):
             {"uuid": CHANNEL, "title": "later", "event": "config", "time": now - 200, "tries": 3, "retry": now + 300},
             {"uuid": "off", "title": "disabled", "event": "config", "time": now, "retry": now},
             {"uuid": "gone", "title": "deleted", "event": "config", "time": now, "retry": now}]})
-        self.assertEqual([(q["title"], q["channel"], q["retry_in"]) for q in notify.run_status()["queued"]],
+        from unittest import mock
+        with mock.patch.object(notify.time, "time", return_value=now + 0.9):  # the same second as now
+            queued = notify.run_status()["queued"]
+        self.assertEqual([(q["title"], q["channel"], q["retry_in"]) for q in queued],
                          [("due", "Discord", "at the next check"), ("later", "Discord", "5m")],
                          "one due a moment after a check is taken by it; a channel gone is dropped")
 
