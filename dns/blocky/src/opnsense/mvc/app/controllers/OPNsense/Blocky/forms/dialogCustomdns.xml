@@ -28,6 +28,15 @@
         <grid_view/>
     </field>
     <field>
+        <id>customdns.clientprofile</id>
+        <label>Profile</label>
+        <type>dropdown</type>
+        <help>Answer every client, or only the clients of a profile from the Client Profiles tab. For a profile's clients, the profile's addresses for a domain replace every other record of that domain, of any type, from the host overrides for every client and the zone file alike; a record type the profile does not give for that domain gets an empty answer or goes upstream, as Filter unmapped types says.</help>
+        <grid_view>
+            <formatter>clientprofile</formatter>
+        </grid_view>
+    </field>
+    <field>
         <id>customdns.description</id>
         <label>Description</label>
         <type>text</type>

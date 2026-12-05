@@ -152,6 +152,7 @@ FIELDS = {
     "ports.https": "general.httpsPort",
     "ports.dohPath": "general.dohPath",
     "ports.proxyProtocol": "general.proxyProtocol",
+    "trustedProxies": "general.trustedProxies",
     "http3.enable": "general.http3",
     "log.level": "general.logLevel",
     "log.format": "general.logFormat",
@@ -308,6 +309,7 @@ class Mapper:
         for path, (name, key_field, value_field) in MAPS.items():
             for key, value in self.mapping(path):
                 self.row(name, {key_field: str(key), value_field: text(value) or ""}, "%s.%s" % (path, key))
+        self._client_profiles()
         self._bootstrap()
         self._schedules()
         return {
@@ -317,6 +319,24 @@ class Mapper:
             "skipped": self._unused(self.doc, ""),
             "warnings": self.warnings,
         }
+
+    def _client_profiles(self):
+        """An entry is a client profile; its host overrides name the profile by its place among the profiles."""
+        for clients, entries in self.mapping("customDNS.clientMapping"):
+            label = "customDNS.clientMapping.%s" % clients
+            if entries is not None and not isinstance(entries, dict):
+                self.warnings.append("%s: expected a mapping; not imported." % label)
+                continue
+            index = str(len(self.arrays.get("clientprofiles", [])))
+            name = text(clients)
+            if len(name.encode()) > 255:
+                # the settings name a profile in at most 255 bytes, each its own
+                suffix = "... (%d)" % (int(index) + 1)
+                name = name.encode()[:255 - len(suffix)].decode(errors="ignore") + suffix
+            self.row("clientprofiles", {"clients": text(clients), "description": name}, label)
+            for domain, value in (entries or {}).items():
+                self.row("customdns", {"domain": str(domain), "ip": text(value) or "", "clientprofile": index},
+                         "%s.%s" % (label, domain))
 
     def _bootstrap(self):
         entries = self.get("bootstrapDns")

@@ -25,7 +25,7 @@
         <style>tokenize</style>
         <allownew>true</allownew>
         <hint>127.0.0.1:4000</hint>
-        <help>Plain HTTP listeners for the REST API, Prometheus metrics, the Go profiler at /debug and the DoH query path. None of it is authenticated and the API can turn blocking off, so keep the listener on a loopback address unless something else must reach it. Traffic is unencrypted, so the DoH path is only useful behind a TLS-terminating proxy. Examples: 127.0.0.1:4000, [::1]:4000, or 4000 for every interface. An address is bound when Blocky starts and is not followed if it changes. Empty (the default) disables it.</help>
+        <help>Plain HTTP listeners for the REST API, Prometheus metrics, the Go profiler at /debug and the DoH query path. None of it is authenticated and the API can turn blocking off, so keep the listener on a loopback address unless something else must reach it. Traffic is unencrypted, so the DoH path is only useful behind a TLS-terminating proxy, listed under Trusted proxies so Blocky sees its clients rather than the proxy. Examples: 127.0.0.1:4000, [::1]:4000, or 4000 for every interface. An address is bound when Blocky starts and is not followed if it changes. Empty (the default) disables it.</help>
     </field>
     <field>
         <id>blocky.general.pprof</id>
@@ -54,7 +54,7 @@
         <id>blocky.general.logPrivacy</id>
         <label>Privacy log mode</label>
         <type>checkbox</type>
-        <help>Mask alphanumeric characters in user sensitive log data such as queried domains and answers. It also applies to the query log.</help>
+        <help>Mask alphanumeric characters in user sensitive log data such as queried domains and answers. It also applies to the query log, which then names only the list group that blocked a query, not the entry.</help>
     </field>
     <field>
         <id>blocky.general.connectIPVersion</id>
@@ -126,6 +126,16 @@
         <style>tokenize</style>
         <advanced>true</advanced>
         <help>Require and parse HAProxy PROXY protocol headers on the selected TCP listener families. Enable only when Blocky is reachable exclusively through a trusted proxy, otherwise clients cannot connect.</help>
+    </field>
+    <field>
+        <id>blocky.general.trustedProxies</id>
+        <label>Trusted proxies</label>
+        <type>select_multiple</type>
+        <style>tokenize</style>
+        <allownew>true</allownew>
+        <advanced>true</advanced>
+        <hint>127.0.0.1</hint>
+        <help>Reverse proxies in front of the HTTP and HTTPS listeners, each an IP address or a CIDR subnet, trusted to report the client of a DoH or API query, so per-client filtering, rate limits and query logs see the client rather than the proxy. List only addresses controlled by your proxies, not client networks. Blocky reads the Forwarded or X-Forwarded-For header from the right and stops at the first address not listed here; a malformed chain, or the two headers disagreeing, leaves the connection address. Configure the proxy to remove both headers from incoming requests and set one from the connection address. When this is empty, Blocky ignores the forwarding headers and uses the connection address.</help>
     </field>
     <field>
         <type>header</type>

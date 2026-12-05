@@ -183,6 +183,49 @@ class Template(unittest.TestCase):
         self.assertEqual(doc["customDNS"]["mapping"], {"a.lan": "10.0.0.1,10.0.0.2", "b.lan": "10.0.0.3"})
         self.assertEqual(doc["conditional"]["mapping"], {"x.lan": "10.0.0.1,10.0.0.2"})
 
+    def test_client_profiles(self):
+        sets = [{"@uuid": "lan", "enabled": "1", "clients": "10.0.0.0/8, laptop", "description": "LAN"},
+                {"@uuid": "kiosk", "enabled": "1", "clients": "10.0.0.5", "description": "Kiosk"},
+                {"@uuid": "off", "enabled": "0", "clients": "10.0.0.6", "description": "Off"},
+                {"@uuid": "same", "enabled": "1", "clients": "10.0.0.0/8,laptop", "description": "LAN too"}]
+        rows = [{"enabled": "1", "domain": "a.lan", "ip": "10.0.0.1", "clientprofile": ""},
+                {"enabled": "1", "domain": "A.lan.", "ip": "192.168.1.1", "clientprofile": "lan"},
+                {"enabled": "1", "domain": "b.lan", "ip": "192.168.1.2", "clientprofile": "lan"},
+                {"enabled": "1", "domain": "b.lan", "ip": "192.168.1.3", "clientprofile": "same"},
+                {"enabled": "1", "domain": "c.lan", "ip": "192.168.1.4", "clientprofile": "off"},
+                {"enabled": "0", "domain": "d.lan", "ip": "192.168.1.5", "clientprofile": "lan"}]
+        doc = render(clientprofiles=sets, customdns=rows)["customDNS"]
+        self.assertEqual(doc["mapping"], {"a.lan": "10.0.0.1"})
+        # profiles with the same clients are one entry; a profile without overrides still is one
+        self.assertEqual(doc["clientMapping"], {"10.0.0.0/8,laptop": {"a.lan": "192.168.1.1", "b.lan": "192.168.1.2,192.168.1.3"},
+                                                "10.0.0.5": {}})
+        self.assertNotIn("mapping", render(clientprofiles=sets[:1], customdns=rows[1:2])["customDNS"])
+        self.assertNotIn("customDNS", render(clientprofiles=sets[2:3], customdns=rows[4:5]))
+
+    def test_client_profiles_with_the_same_clients_are_one(self):
+        # as Blocky reads a key: case, order and repeats make no other clients
+        profiles = [{"@uuid": "a", "enabled": "1", "clients": "phone, Laptop", "description": "A"},
+                    {"@uuid": "b", "enabled": "1", "clients": "laptop,phone,laptop", "description": "B"}]
+        rows = [{"enabled": "1", "domain": "a.lan", "ip": "10.0.0.1", "clientprofile": "a"},
+                {"enabled": "1", "domain": "b.lan", "ip": "10.0.0.2", "clientprofile": "b"}]
+        self.assertEqual(render(clientprofiles=profiles, customdns=rows)["customDNS"]["clientMapping"],
+                         {"laptop,phone": {"a.lan": "10.0.0.1", "b.lan": "10.0.0.2"}})
+
+    def test_a_client_list_longer_than_a_yaml_key(self):
+        # a key followed by its colon ends within 1024 characters, one on a line of its own does not
+        clients = ",".join("192.168.100.%d" % i for i in range(100, 164))
+        other = clients.replace("100.", "101.")
+        profiles = [{"@uuid": "a", "enabled": "1", "clients": clients, "description": "A"},
+                    {"@uuid": "b", "enabled": "1", "clients": other, "description": "B"}]
+        rows = [{"enabled": "1", "domain": "a.lan", "ip": "10.0.0.1", "clientprofile": "a"}]
+        self.assertEqual(render(clientprofiles=profiles, customdns=rows)["customDNS"]["clientMapping"],
+                         {clients: {"a.lan": "10.0.0.1"}, other: {}})
+
+    def test_trusted_proxies(self):
+        self.assertEqual(render(general={"trustedProxies": "192.0.2.10,2001:db8::/64"})["trustedProxies"],
+                         ["192.0.2.10", "2001:db8::/64"])
+        self.assertNotIn("trustedProxies", render())
+
     def test_domains_as_blocky_matches_them(self):
         # Blocky folds case, and keeps one of two such keys at random; a trailing dot never matches
         rows = [{"enabled": "1", "domain": "NAS.lan", "ip": "10.0.0.1"}, {"enabled": "1", "domain": "nas.lan.", "ip": "10.0.0.2"}]

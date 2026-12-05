@@ -297,6 +297,10 @@
                     <tls>TLS</tls>
                 </OptionValues>
             </proxyProtocol>
+            <trustedProxies type="NetworkField">
+                <NetMaskAllowed>Y</NetMaskAllowed>
+                <AsList>Y</AsList>
+            </trustedProxies>
             <downloadCache type="BooleanField">
                 <Default>0</Default>
                 <Required>Y</Required>
@@ -378,6 +382,29 @@
             </source>
             <description type="DescriptionField"/>
         </allowlists>
+        <!-- before customdns: a row's relation reads the profiles loaded ahead of it -->
+        <clientprofiles type="ArrayField">
+            <enabled type="BooleanField">
+                <Default>1</Default>
+                <Required>Y</Required>
+            </enabled>
+            <clients type="CSVListField">
+                <Required>Y</Required>
+                <AsList>Y</AsList>
+                <Mask>/^ *[^\s'"\p{C}]+ *$/u</Mask>
+                <MaskPerItem>Y</MaskPerItem>
+                <ValidationMessage>Enter each client as a client name, an IP address or a CIDR subnet, without spaces or quotes.</ValidationMessage>
+            </clients>
+            <description type="DescriptionField">
+                <Required>Y</Required>
+                <Constraints>
+                    <check001>
+                        <type>UniqueConstraint</type>
+                        <ValidationMessage>Client profile names should be unique.</ValidationMessage>
+                    </check001>
+                </Constraints>
+            </description>
+        </clientprofiles>
         <customdns type="ArrayField">
             <enabled type="BooleanField">
                 <Default>1</Default>
@@ -392,6 +419,17 @@
                 <NetMaskAllowed>N</NetMaskAllowed>
                 <AsList>Y</AsList>
             </ip>
+            <clientprofile type="ModelRelationField">
+                <Model>
+                    <clientprofiles>
+                        <source>OPNsense.Blocky.Blocky</source>
+                        <items>clientprofiles</items>
+                        <display>description</display>
+                    </clientprofiles>
+                </Model>
+                <BlankDesc>Every client</BlankDesc>
+                <ValidationMessage>Related client profile not found.</ValidationMessage>
+            </clientprofile>
             <description type="DescriptionField"/>
         </customdns>
         <conditional type="ArrayField">

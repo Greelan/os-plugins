@@ -97,7 +97,7 @@
     <div id="clientnames" class="tab-pane fade in">
         {{ partial('layout_partials/base_bootgrid_table', formGridClientlookupclient)}}
         <div style="padding: 10px;">
-            {{ lang._('Assign custom names to clients by IP address, for use in the client groups and in query logs. Useful when reverse DNS is unavailable or unreliable. This is independent of the reverse-DNS resolver configured on the %sSettings%s tab.') | format('<a href="/ui/blocky/clients#settings">', '</a>') }}
+            {{ lang._('Assign custom names to clients by IP address, for use in the client groups, the client profiles and query logs. Useful when reverse DNS is unavailable or unreliable. This is independent of the reverse-DNS resolver configured on the %sSettings%s tab.') | format('<a href="/ui/blocky/clients#settings">', '</a>') }}
         </div>
     </div>
 </div>

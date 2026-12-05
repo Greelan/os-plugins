@@ -2,7 +2,7 @@ Blocky is a fast and lightweight DNS proxy and ad-blocker for local networks, wr
 
 Blocking uses deny and allow lists that can differ between groups of clients, matched by name, address or subnet, and follow a weekly schedule. Clients can be given names by hand where reverse DNS does not provide them.
 
-Queries go upstream over plain DNS, DNS over TLS, HTTPS or QUIC, spread across resolvers in parallel, at random or in strict order. Domain overrides send chosen domains to their own resolvers, and host overrides answer for names directly, with a zone file for records beyond simple addresses. Answers are cached, and popular ones refreshed before they expire.
+Queries go upstream over plain DNS, DNS over TLS, HTTPS or QUIC, spread across resolvers in parallel, at random or in strict order. Domain overrides send chosen domains to their own resolvers, and host overrides answer for names directly, for every client or per client profile, with a zone file for records beyond simple addresses. Answers are cached, and popular ones refreshed before they expire.
 
 Blocky can serve DNS over TLS and HTTPS itself, with a certificate from the trust store. It can validate DNSSEC, guard against DNS rebinding and limit query rates, and for larger setups offers DNS64, EDNS Client Subnet and a shared Redis cache.
 

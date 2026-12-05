@@ -3,7 +3,7 @@
         <id>blocky.general.clientLookupUpstream</id>
         <label>Client name resolver</label>
         <type>text</type>
-        <help>Resolver (IP address) used to look up client host names via reverse DNS, so client groups and logs can match on names instead of IPs. Leave empty to skip reverse DNS; names still come from Client Names, Host Overrides and hosts files.</help>
+        <help>Resolver (IP address) used to look up client host names via reverse DNS, so client groups, client profiles and logs can match on names instead of IPs. Leave empty to skip reverse DNS; names still come from Client Names, Host Overrides for every client and hosts files.</help>
     </field>
     <field>
         <id>blocky.general.clientLookupOrder</id>

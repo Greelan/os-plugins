@@ -44,21 +44,40 @@ namespace {
     file_put_contents("{$conf}/config.xml", "<?xml version=\"1.0\"?>\n<opnsense/>\n");
     new OPNsense\Core\AppConfig(['application' => ['configDir' => $conf], 'globals' => ['simulate_mode' => '1']]);
 
+    /* the model as a new request loads it: no relation options kept from an earlier one */
+    function request_model()
+    {
+        foreach (['internalCacheOptionList', 'internalCacheModelStruct'] as $cache) {
+            (new ReflectionProperty(OPNsense\Base\FieldTypes\ModelRelationField::class, $cache))->setValue(null, []);
+        }
+        return new OPNsense\Blocky\Blocky();
+    }
+
     foreach (json_decode(file_get_contents($argv[1]), true) as $case) {
-        $model = new OPNsense\Blocky\Blocky();
+        $model = request_model();
         foreach ($case['fields'] as $ref => $value) {
             $model->getNodeByReference($ref)->setValue($value);
         }
         /* row messages name the row's uuid; report them as array.index.field */
         $rows = [];
+        $uuids = [];
         foreach ($case['rows'] as $array => $list) {
             foreach ($list as $index => $values) {
                 $row = $model->getNodeByReference($array)->Add();
                 $rows[$row->getAttributes()['uuid']] = "{$array}.{$index}";
+                $uuids["@{$array}.{$index}"] = $row->getAttributes()['uuid'];
                 foreach ($values as $field => $value) {
-                    $row->$field->setValue($value);
+                    /* "@array.index" names a row given before it, as a relation holds its uuid */
+                    $row->$field->setValue($uuids[$value] ?? $value);
                 }
             }
+        }
+        /* a case may save what it set first, so an import finds it loaded from config.xml */
+        if (!empty($case['saved'])) {
+            file_put_contents("{$conf}/config.xml", "<?xml version=\"1.0\"?>\n<opnsense>" .
+                preg_replace('/^<\?xml[^>]*>\s*/', '', $model->toXML()->asXML()) . '</opnsense>');
+            OPNsense\Core\Config::getInstance()->forceReload();
+            $model = request_model();
         }
         /* a case may carry an importer answer, applied on top of what it set as importAction does */
         $imported = isset($case['import']) ? $model->applyImport($case['import']) : null;
@@ -69,7 +88,7 @@ namespace {
             file_put_contents("{$conf}/config.xml", "<?xml version=\"1.0\"?>\n<opnsense>" .
                 preg_replace('/^<\?xml[^>]*>\s*/', '', $model->toXML()->asXML()) . '</opnsense>');
             OPNsense\Core\Config::getInstance()->forceReload();
-            $model = new OPNsense\Blocky\Blocky();
+            $model = request_model();
             foreach ((array)$case['migrate'] as $name) {
                 $migration = "OPNsense\\Blocky\\Migrations\\{$name}";
                 (new $migration())->run($model);
@@ -98,7 +117,7 @@ namespace {
             'xml' => $messages || !empty($imported['errors']) ? null :
                 '<opnsense>' . preg_replace('/^<\?xml[^>]*>\s*/', '', $model->toXML()->asXML()) . '</opnsense>',
         ]) . "\n";
-        if (!$validateFullModel) {
+        if (!$validateFullModel || !empty($case['saved'])) {
             file_put_contents("{$conf}/config.xml", "<?xml version=\"1.0\"?>\n<opnsense/>\n");
             OPNsense\Core\Config::getInstance()->forceReload();
         }

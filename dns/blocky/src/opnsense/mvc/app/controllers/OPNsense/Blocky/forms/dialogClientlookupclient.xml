@@ -14,7 +14,7 @@
         <id>clientlookupclient.name</id>
         <label>Client name</label>
         <type>text</type>
-        <help>Custom name for the client, used by client groups and query logs.</help>
+        <help>Custom name for the client, used by client groups, client profiles and query logs.</help>
         <grid_view/>
     </field>
     <field>

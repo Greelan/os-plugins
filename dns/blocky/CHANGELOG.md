@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8 - 2026-12-06
+
+- Blocky 0.38.0.
+- Host overrides can answer only the clients of a client profile.
+- With Special-use domains on, service.arpa is answered locally, so names a Thread border router serves there need a domain override.
+- A DoH or API client behind a reverse proxy is taken from its forwarding headers only when the proxy is listed under Trusted proxies.
+
 ## 1.7 - 2026-11-28
 
 - Import copies the file as it is, and leaves out and reports what the settings refuse.

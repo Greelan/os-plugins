@@ -66,7 +66,8 @@ WRITTEN_FROM_NO_FIELD = {"certFile", "keyFile", "log.timestamp", "log.target", "
 
 # Blocky's own reasons for the checks left to it, which Apply shows (deploy.sh)
 LEFT_TO_BLOCKY = re.compile(r"invalid duration|unknown DNS query type|can't convert upstream|"
-                            r"ports\.proxyProtocol includes|rateLimit: |DNS64")
+                            r"ports\.proxyProtocol includes|rateLimit: |DNS64|trustedProxies: |"
+                            r"customDNS\.clientMapping( '[^']*': (invalid|'default')|: client '[^']*' is listed under both)")
 
 
 def model_fields():
@@ -431,13 +432,69 @@ class ModelRefuses(unittest.TestCase):
                              ({}, {"bootstrap": [{"enabled": "1", "type": "resolver", "content": dotted, "ips": "9.9.9.9"}]}),
                              ({"dns64.enable": "1", "dns64.prefix": "any"}, {}),
                              ({"rateLimit.enable": "1", "rateLimit.rate": "10", "rateLimit.allowlist": "any"}, {}),
-                             ({}, {"customdns": [{"enabled": "1", "domain": "nas.lan", "ip": "any"}]})):
+                             ({"general.trustedProxies": "any"}, {}),
+                             ({}, {"customdns": [{"enabled": "1", "domain": "nas.lan", "ip": "any"}]}),
+                             ({}, {"clientprofiles": [{"enabled": "1", "clients": "default", "description": "All"}]}),
+                             ({}, {"clientprofiles": [{"enabled": "1", "clients": "phone", "description": "Phone"},
+                                                      {"enabled": "1", "clients": "phone,laptop", "description": "Both"}]})):
             rows.setdefault("upstreams", [self.UPSTREAM])
             messages, xml = run_model([{"fields": dict(self.DEFAULT, **fields), "rows": rows}])[0]
             self.assertEqual(messages, {}, (fields, rows))
             text, error = rendered(xml)
             self.assertIsNone(error)
             self.assertIsNotNone(blocky_validate(text), (fields, rows))
+
+    @unittest.skipUnless(BLOCKY, "needs blocky")
+    def test_client_profiles_blocky_runs_and_imports(self):
+        rows = {"upstreams": [self.UPSTREAM],
+                "clientprofiles": [{"enabled": "1", "clients": "10.0.0.0/8, laptop", "description": "LAN"},
+                                   {"enabled": "1", "clients": "10.0.0.5", "description": "Kiosk"}],
+                "customdns": [{"enabled": "1", "domain": "a.lan", "ip": "10.0.0.1"},
+                              {"enabled": "1", "domain": "a.lan", "ip": "192.168.1.1", "clientprofile": "@clientprofiles.0"}]}
+        messages, xml = run_model([{"fields": self.DEFAULT, "rows": rows}])[0]
+        self.assertEqual(messages, {})
+        text, error = rendered(xml)
+        self.assertIsNone(error)
+        self.assertIsNone(blocky_validate(text))
+        # loaded from config.xml, as a later request finds them
+        self.assertEqual(harness([{"fields": self.DEFAULT, "rows": rows, "saved": True}])[0]["messages"], [])
+        # read back, each override names the profile it came from, also over profiles an earlier save holds
+        answer = imported(text)["import"]
+        for result, case in zip(harness([{"fields": self.DEFAULT, "rows": {}, "import": answer},
+                                         {"fields": self.DEFAULT, "rows": rows, "saved": True, "import": answer}]),
+                                ("fresh", "over saved profiles")):
+            self.assertEqual((result["import"]["left"], result["import"]["errors"]), ([], []), case)
+            root = ET.fromstring(result["xml"])
+            sets = {row.get("uuid"): row.findtext("clients") for row in root.iter("clientprofiles")}
+            self.assertEqual([(row.findtext("domain"), sets.get(row.findtext("clientprofile") or "", ""))
+                              for row in root.iter("customdns")], [("a.lan", ""), ("a.lan", "10.0.0.0/8,laptop")], case)
+
+    def test_client_profiles(self):
+        # a list without a client would be an empty key; a host override names a profile by its name
+        for clients, refused in (("10.0.0.0/8 , laptop", False), (",", True), (" , ", True)):
+            found = self.messages(clientprofiles=[{"enabled": "1", "clients": clients, "description": "A"}])
+            self.assertEqual("clientprofiles.0.clients" in found, refused, clients)
+        found = self.messages(clientprofiles=[{"enabled": "1", "clients": "a", "description": "LAN"},
+                                              {"enabled": "1", "clients": "b", "description": "LAN"}])
+        self.assertIn("clientprofiles.1.description", found)
+
+    def test_trusted_proxies(self):
+        # a subnet is taken as written, host bits and all, as Blocky takes it
+        proxies = "192.168.1.2,192.168.1.0/24,192.168.1.2/24,::1"
+        self.assertNotIn("general.trustedProxies", self.messages({"general.trustedProxies": proxies}))
+
+    @unittest.skipUnless(BLOCKY, "needs blocky")
+    def test_a_long_client_list_blocky_runs_and_imports(self):
+        rows = {"upstreams": [self.UPSTREAM],
+                "clientprofiles": [{"enabled": "1", "clients": ",".join("192.168.100.%d" % i for i in range(100, 164)), "description": "Hall"}],
+                "customdns": [{"enabled": "1", "domain": "a.lan", "ip": "10.0.0.1", "clientprofile": "@clientprofiles.0"}]}
+        messages, xml = run_model([{"fields": self.DEFAULT, "rows": rows}])[0]
+        self.assertEqual(messages, {})
+        text, error = rendered(xml)
+        self.assertIsNone(error)
+        self.assertIsNone(blocky_validate(text))
+        result = harness([imported(text)])[0]
+        self.assertEqual((result["import"]["left"], result["import"]["errors"]), ([], []))
 
     def test_a_key_given_twice_names_a_row(self):
         rows = [{"enabled": "1", "fromDomain": "a.lan", "toDomain": "b.lan"}, {"enabled": "1", "fromDomain": "A.lan.", "toDomain": "c.lan"}]

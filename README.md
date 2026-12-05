@@ -25,7 +25,7 @@ Plugins support the current and previous OPNsense series.
 
 [Blocky](https://0xerr0r.github.io/blocky/) is a fast DNS proxy and ad-blocker. This plugin puts its whole configuration in the OPNsense web UI, won't put a configuration Blocky refuses to read into use, and shows its log. If you already run Blocky elsewhere, you can import its config.yml to start from.
 
-Blocking uses deny and allow lists that can differ between groups of clients and follow a weekly schedule. Queries go upstream over plain DNS, DNS over TLS, HTTPS or QUIC, and Blocky can serve DNS over TLS and HTTPS itself with a certificate from the trust store. There are also domain and host overrides, caching with prefetching, DNSSEC validation, rebinding protection, rate limiting, a query log, Prometheus metrics and High Availability sync.
+Blocking uses deny and allow lists that can differ between groups of clients and follow a weekly schedule. Queries go upstream over plain DNS, DNS over TLS, HTTPS or QUIC, and Blocky can serve DNS over TLS and HTTPS itself with a certificate from the trust store. There are also domain and host overrides, host overrides per client profile, caching with prefetching, DNSSEC validation, rebinding protection, rate limiting, a query log, Prometheus metrics and High Availability sync.
 
 Blocky answers on the DNS port (53 by default); disable the built-in Unbound/Dnsmasq resolver or run Blocky on another port.
 

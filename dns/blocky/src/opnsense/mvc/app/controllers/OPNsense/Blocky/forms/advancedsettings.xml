@@ -108,7 +108,7 @@
         <id>blocky.ecs.useAsClient</id>
         <label>Use ECS as client</label>
         <type>checkbox</type>
-        <help>Take the client address from the query's EDNS Client Subnet option instead of the sender's address, so a forwarder or proxy in front of Blocky does not appear as the client. Only a single-address option counts, /32 for IPv4 or /128 for IPv6; anything wider is ignored. The address is then used for client groups, client names and the query log.</help>
+        <help>Take the client address from the query's EDNS Client Subnet option instead of the sender's address, so a forwarder or proxy in front of Blocky does not appear as the client. Only a single-address option counts, /32 for IPv4 or /128 for IPv6; anything wider is ignored. The address is then used for client groups, client profiles, client names and the query log.</help>
     </field>
     <field>
         <id>blocky.ecs.forward</id>

@@ -114,6 +114,32 @@ class Importer(unittest.TestCase):
         self.assertTrue(all(row["enabled"] == "1" for rows in arrays.values() for row in rows))
         self.assertEqual(result["labels"]["arrays"]["denylists"][0], "blocking.denylists.ads: https://example.com/ads.txt")
 
+    def test_client_profiles(self):
+        result = run("customDNS:\n  mapping:\n    a.lan: 10.0.0.1\n  clientMapping:\n    10.0.0.0/8, laptop:\n"
+                     "      a.lan: 192.168.1.1\n      b.lan: 192.168.1.2,192.168.1.3\n    10.0.0.5: {}\n    10.0.0.6:\n"
+                     "    10.0.0.7: 192.168.1.9\ntrustedProxies: [192.0.2.10, 2001:db8::/64]\n")
+        arrays = result["arrays"]
+        self.assertEqual([(row["clients"], row["description"]) for row in arrays["clientprofiles"]],
+                         [("10.0.0.0/8, laptop", "10.0.0.0/8, laptop"), ("10.0.0.5", "10.0.0.5"), ("10.0.0.6", "10.0.0.6")])
+        # a host override names its profile by the profile's place among the profiles
+        self.assertEqual([(row["domain"], row["ip"], row.get("clientprofile", "")) for row in arrays["customdns"]],
+                         [("a.lan", "10.0.0.1", ""), ("a.lan", "192.168.1.1", "0"), ("b.lan", "192.168.1.2,192.168.1.3", "0")])
+        self.assertTrue(warned(result, "customDNS.clientMapping.10.0.0.7: expected a mapping; not imported."))
+        # a key YAML reads as null is no client, as Blocky reads it
+        self.assertEqual(run("customDNS:\n  clientMapping:\n    ~: {}\n")["arrays"]["clientprofiles"],
+                         [{"clients": "", "description": "", "enabled": "1"}])
+        self.assertEqual(result["scalars"]["general"]["trustedProxies"], "192.0.2.10,2001:db8::/64")
+        self.assertEqual(result["skipped"], [])
+
+    def test_a_client_list_longer_than_a_name(self):
+        # the settings name a profile in at most 255 bytes, each its own; Blocky has no name for it
+        clients = ",".join("192.168.100.%d" % i for i in range(100, 170))
+        result = run("customDNS:\n  clientMapping:\n    ? %s\n    : {}\n    ? %s\n    : {}\n    ? %s\n    : {}\n"
+                     % (clients, clients[:1100], "\u00fc" * 200))
+        self.assertEqual([(row["clients"], row["description"]) for row in result["arrays"]["clientprofiles"]],
+                         [(clients, clients[:248] + "... (1)"), (clients[:1100], clients[:248] + "... (2)"),
+                          ("\u00fc" * 200, "\u00fc" * 124 + "... (3)")])
+
     def test_a_one_line_source_blocky_reads_as_a_file(self):
         result = run("blocking:\n  denylists:\n    ads: [lists/ads.txt, /etc/blocky/ads.txt]\n"
                      "hostsFile:\n  sources: [hosts.local, /etc/hosts]\n")

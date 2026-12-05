@@ -46,8 +46,8 @@ class Blocky extends BaseModel
     /* the socket the Redis plugin (databases/redis) opens */
     public const REDIS_SOCKETS = ['/var/run/redis/redis.sock'];
     /* the grid sections an import replaces */
-    public const IMPORT_ARRAYS = ['upstreams', 'bootstrap', 'denylists', 'allowlists', 'customdns', 'conditional',
-        'customdnsrewrite', 'conditionalrewrite', 'clientgroups', 'clientlookupclients', 'schedules'];
+    public const IMPORT_ARRAYS = ['upstreams', 'bootstrap', 'denylists', 'allowlists', 'clientprofiles', 'customdns',
+        'conditional', 'customdnsrewrite', 'conditionalrewrite', 'clientgroups', 'clientlookupclients', 'schedules'];
     /* control characters, but tab and line breaks, which fields take or refuse themselves */
     private const CONTROLS = '/[\x{0}-\x{8}\x{b}\x{c}\x{e}-\x{1f}\x{7f}-\x{9f}\x{2028}\x{2029}]/u';
     /* comma lists the settings keep as text */
@@ -362,11 +362,22 @@ class Blocky extends BaseModel
             }
         }
         $rows = [];
+        $profiles = [];
         foreach (($parsed['arrays'] ?? []) as $name => $list) {
             foreach ($list as $index => $values) {
                 $row = $this->$name->Add();
                 $row->setNodes($values);
-                $rows[$row->getAttributes()['uuid']] = [$name, $parsed['labels']['arrays'][$name][$index] ?? $name];
+                $uuid = $row->getAttributes()['uuid'];
+                $rows[$uuid] = [$name, $parsed['labels']['arrays'][$name][$index] ?? $name];
+                if ($name == 'clientprofiles') {
+                    $profiles[(string)$index] = $uuid;
+                }
+            }
+        }
+        /* an imported host override names its client profile by the profile's place in the import */
+        foreach ($this->customdns->iterateItems() as $row) {
+            if (isset($profiles[(string)$row->clientprofile])) {
+                $row->clientprofile = $profiles[(string)$row->clientprofile];
             }
         }
 

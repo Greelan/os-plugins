@@ -147,7 +147,7 @@
         <id>blocky.specialUseDomains.enable</id>
         <label>Special-use domains</label>
         <type>checkbox</type>
-        <help>Answer the special-use names of RFC 6761 and RFC 6762 locally instead of forwarding them: NXDOMAIN for test, invalid, local, home.arpa and the private, link-local and shared address space (100.64.0.0/10, RFC 6598) reverse zones, and the loopback addresses for localhost. The example domains are still forwarded. Off forwards everything.</help>
+        <help>Answer special-use names (RFC 6761 and later) locally instead of forwarding them: NXDOMAIN for test, invalid, local, onion and the private, link-local and shared address space (100.64.0.0/10, RFC 6598) reverse zones, the loopback addresses for localhost, home.arpa and service.arpa as empty zones, and no data for resolver.arpa, so clients do not switch from Blocky to the upstream's encrypted resolver (RFC 9462). The example domains are still forwarded, and a host or domain override for one of these names takes precedence, e.g. service.arpa forwarded to a Thread border router. Off forwards everything.</help>
     </field>
     <field>
         <id>blocky.specialUseDomains.rfc6762</id>

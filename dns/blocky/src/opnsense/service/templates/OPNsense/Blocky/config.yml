@@ -43,7 +43,17 @@ connectIPVersion: {{ OPNsense.blocky.general.connectIPVersion|default('dual') }}
 {% set cd_on = cd|selectattr('enabled', 'equalto', '1')|list %}
 {% set cdr = helpers.toList('OPNsense.blocky.customdnsrewrite') %}
 {% set cdr_on = cdr|selectattr('enabled', 'equalto', '1')|list %}
-{% if cd_on or cdr_on or OPNsense.blocky.general.customZone %}
+{# a client profile is keyed by its clients as Blocky reads them, and profiles with the same clients are one entry #}
+{% set cp_keys = {} %}
+{% for s in helpers.toList('OPNsense.blocky.clientprofiles') if s.enabled == '1' %}
+{% do cp_keys.update({s['@uuid']: s.clients.split(',')|map('trim')|map('lower')|select|unique|sort|join(',')}) %}
+{% endfor %}
+{% set cm = {} %}
+{% for key in cp_keys.values() %}{% do cm.setdefault(key, {}) %}{% endfor %}
+{% for m in cd_on if m.clientprofile in cp_keys %}{% do cm[cp_keys[m.clientprofile]].setdefault(m.domain.lower().rstrip('.'), []).append(m.ip) %}{% endfor %}
+{% set cd_all = [] %}
+{% for m in cd_on if not m.clientprofile %}{% do cd_all.append(m) %}{% endfor %}
+{% if cd_all or cm or cdr_on or OPNsense.blocky.general.customZone %}
 customDNS:
   customTTL: {{ d(OPNsense.blocky.general.customTTL|default('1h')) }}
   filterUnmappedTypes: {{ 'true' if OPNsense.blocky.general.filterUnmappedTypes != '0' else 'false' }}
@@ -57,12 +67,27 @@ customDNS:
     {{ q(domain) }}: {{ q(target) }}
 {% endfor %}
 {% endif %}
-{% if cd_on %}
+{% if cd_all %}
   mapping:
 {% set by_domain = {} %}
-{% for m in cd_on %}{% do by_domain.setdefault(m.domain.lower().rstrip('.'), []).append(m.ip) %}{% endfor %}
+{% for m in cd_all %}{% do by_domain.setdefault(m.domain.lower().rstrip('.'), []).append(m.ip) %}{% endfor %}
 {% for domain, ips in by_domain.items() %}
     {{ q(domain) }}: {{ q(ips|join(',')) }}
+{% endfor %}
+{% endif %}
+{% if cm %}
+  clientMapping:
+{# a key on a line of its own may run past the 1024 characters of one followed by its colon #}
+{% for clients, by_domain in cm.items() %}
+    ? {{ q(clients) }}
+{% if by_domain %}
+    :
+{% for domain, ips in by_domain.items() %}
+      {{ q(domain) }}: {{ q(ips|join(',')) }}
+{% endfor %}
+{% else %}
+    : {}
+{% endif %}
 {% endfor %}
 {% endif %}
 {% if OPNsense.blocky.general.customZone %}
@@ -478,6 +503,12 @@ ports:
 {% endif %}
 {% if OPNsense.blocky.general.proxyProtocol %}
   proxyProtocol: [{{ OPNsense.blocky.general.proxyProtocol.split(',')|map('trim')|join(', ') }}]
+{% endif %}
+{% if OPNsense.blocky.general.trustedProxies %}
+trustedProxies:
+{% for p in OPNsense.blocky.general.trustedProxies.split(',') %}
+  - {{ q(p|trim) }}
+{% endfor %}
 {% endif %}
 
 {% if OPNsense.blocky.general.http3 == '1' %}

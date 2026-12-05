@@ -1,0 +1,30 @@
+<form>
+    <field>
+        <id>clientprofile.enabled</id>
+        <label>Enabled</label>
+        <type>checkbox</type>
+        <help>Enable this client profile. The host overrides of a disabled profile are not used.</help>
+        <grid_view>
+            <width>6em</width>
+            <type>boolean</type>
+            <formatter>rowtoggle</formatter>
+        </grid_view>
+    </field>
+    <field>
+        <id>clientprofile.description</id>
+        <label>Name</label>
+        <type>text</type>
+        <help>Name to choose the profile by on a host override.</help>
+        <grid_view/>
+    </field>
+    <field>
+        <id>clientprofile.clients</id>
+        <label>Clients</label>
+        <type>select_multiple</type>
+        <style>tokenize</style>
+        <allownew>true</allownew>
+        <hint>192.168.1.0/24</hint>
+        <help>Each a client name, which can use *, ? and [...] wildcards, an IP address or a CIDR subnet. Of the profiles that match a client, it uses the one with its client name, else its IP address, else a client name with wildcards, else the longest subnet. A name such as nas.lan is matched against client names only, not looked up. The same name, address or subnet can be in one profile only.</help>
+        <grid_view/>
+    </field>
+</form>

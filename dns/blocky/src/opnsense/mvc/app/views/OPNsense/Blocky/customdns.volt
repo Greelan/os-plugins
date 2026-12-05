@@ -38,7 +38,22 @@
             set:'/api/blocky/settings/setCustomdns/',
             add:'/api/blocky/settings/addCustomdns/',
             del:'/api/blocky/settings/delCustomdns/',
-            toggle:'/api/blocky/settings/toggleCustomdns/'
+            toggle:'/api/blocky/settings/toggleCustomdns/',
+            options: {
+                formatters: {
+                    clientprofile: function (column, row) {
+                        return row["%" + column.id] || row[column.id] || "{{ lang._('Every client') }}";
+                    }
+                }
+            }
+        });
+        $("#{{formGridClientprofile['table_id']}}").UIBootgrid({
+            search:'/api/blocky/settings/searchClientprofile/',
+            get:'/api/blocky/settings/getClientprofile/',
+            set:'/api/blocky/settings/setClientprofile/',
+            add:'/api/blocky/settings/addClientprofile/',
+            del:'/api/blocky/settings/delClientprofile/',
+            toggle:'/api/blocky/settings/toggleClientprofile/'
         });
         $("#{{formGridCustomdnsrewrite['table_id']}}").UIBootgrid({
             search:'/api/blocky/settings/searchCustomdnsrewrite/',
@@ -52,6 +67,8 @@
             history.pushState(null, null, e.target.hash);
             if (e.target.hash === '#overrides') {
                 $("#{{formGridCustomdns['table_id']}}").bootgrid('reload');
+            } else if (e.target.hash === '#clientprofiles') {
+                $("#{{formGridClientprofile['table_id']}}").bootgrid('reload');
             } else if (e.target.hash === '#rewrites') {
                 $("#{{formGridCustomdnsrewrite['table_id']}}").bootgrid('reload');
             }
@@ -82,6 +99,7 @@
 <ul class="nav nav-tabs" data-tabs="tabs" id="maintabs">
     <li class="active"><a data-toggle="tab" href="#settings">{{ lang._('Settings') }}</a></li>
     <li><a data-toggle="tab" href="#overrides">{{ lang._('Host Overrides') }}</a></li>
+    <li><a data-toggle="tab" href="#clientprofiles">{{ lang._('Client Profiles') }}</a></li>
     <li><a data-toggle="tab" href="#rewrites">{{ lang._('Rewrites') }}</a></li>
 </ul>
 
@@ -92,7 +110,13 @@
     <div id="overrides" class="tab-pane fade in">
         {{ partial('layout_partials/base_bootgrid_table', formGridCustomdns)}}
         <div style="padding: 10px;">
-            {{ lang._('Map an internal name (e.g. printer.lan) to fixed IP address(es) that Blocky answers directly, like a hosts file. To forward a whole domain to another DNS server instead, use %sDomain Overrides%s.') | format('<a href="/ui/blocky/conditional">', '</a>') }}
+            {{ lang._('Map an internal name (e.g. printer.lan) to fixed IP address(es) that Blocky answers directly, like a hosts file, subdomains included. An override for every client answers all clients. One for a profile answers only the clients of that profile (see %sClient Profiles%s), and for them replaces the records of that domain from the overrides for every client and the zone file. To forward a whole domain to another DNS server instead, use %sDomain Overrides%s.') | format('<a href="/ui/blocky/customdns#clientprofiles">', '</a>', '<a href="/ui/blocky/conditional">', '</a>') }}
+        </div>
+    </div>
+    <div id="clientprofiles" class="tab-pane fade in">
+        {{ partial('layout_partials/base_bootgrid_table', formGridClientprofile)}}
+        <div style="padding: 10px;">
+            {{ lang._('Clients that get host overrides of their own (split-horizon DNS). A client uses at most one profile, the one that matches it most closely, and the others do not apply to it at all, so a profile without host overrides takes its clients out of every other profile, e.g. one device out of the profile for its subnet. The most specific domain answers, whether from the profile, the host overrides for every client or the zone file, and on the same domain the profile wins, e.g. ha.home.lan for every client still answers the clients of a profile that has home.lan. Unlike %sclient groups%s, profiles do not add up, and a name in a profile is compared with the client name (see %sClient Names%s), not looked up. Profiles are written as customDNS.clientMapping in the Blocky configuration.') | format('<a href="/ui/blocky/clients#clientgroups">', '</a>', '<a href="/ui/blocky/clients#clientnames">', '</a>') }}
         </div>
     </div>
     <div id="rewrites" class="tab-pane fade in">
@@ -105,4 +129,5 @@
 
 {{ partial('layout_partials/base_apply_button', {'data_endpoint': '/api/blocky/service/reconfigure', 'data_service_widget': 'blocky'}) }}
 {{ partial("layout_partials/base_dialog",['fields':formDialogCustomdns,'id':formGridCustomdns['edit_dialog_id'],'label':lang._('Edit host override')])}}
+{{ partial("layout_partials/base_dialog",['fields':formDialogClientprofile,'id':formGridClientprofile['edit_dialog_id'],'label':lang._('Edit client profile')])}}
 {{ partial("layout_partials/base_dialog",['fields':formDialogCustomdnsrewrite,'id':formGridCustomdnsrewrite['edit_dialog_id'],'label':lang._('Edit rewrite')])}}

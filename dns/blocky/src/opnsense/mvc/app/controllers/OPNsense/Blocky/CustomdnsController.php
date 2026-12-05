@@ -35,6 +35,8 @@ class CustomdnsController extends \OPNsense\Base\IndexController
         $this->view->customdnsForm = $this->getForm("customdnssettings");
         $this->view->formDialogCustomdns = $this->getForm("dialogCustomdns");
         $this->view->formGridCustomdns = $this->getFormGrid("dialogCustomdns", "customdns_grid");
+        $this->view->formDialogClientprofile = $this->getForm("dialogClientprofile");
+        $this->view->formGridClientprofile = $this->getFormGrid("dialogClientprofile", "clientprofiles_grid");
         $this->view->formDialogCustomdnsrewrite = $this->getForm("dialogCustomdnsrewrite");
         $this->view->formGridCustomdnsrewrite = $this->getFormGrid("dialogCustomdnsrewrite", "customdnsrewrite_grid");
         $this->view->pick('OPNsense/Blocky/customdns');

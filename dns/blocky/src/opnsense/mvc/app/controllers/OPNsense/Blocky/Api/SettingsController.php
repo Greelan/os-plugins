@@ -331,6 +331,50 @@ class SettingsController extends ApiMutableModelControllerBase
         return $this->toggleChecked('customdns', $uuid, $enabled);
     }
 
+    /* client profiles */
+    public function searchClientprofileAction()
+    {
+        return $this->searchBase('clientprofiles', null, 'description');
+    }
+
+    public function getClientprofileAction($uuid = null)
+    {
+        return $this->getBase('clientprofile', 'clientprofiles', $uuid);
+    }
+
+    public function setClientprofileAction($uuid)
+    {
+        return $this->setBase('clientprofile', 'clientprofiles', $uuid);
+    }
+
+    public function addClientprofileAction()
+    {
+        return $this->addBase('clientprofile', 'clientprofiles');
+    }
+
+    public function delClientprofileAction($uuid)
+    {
+        if ($this->request->isPost()) {
+            /* refused first, as the in-use check names what uses the profile */
+            $this->throwReadOnly();
+            $this->throwNotFullAdmin();
+            /* a host override would keep naming a profile that is gone; locked first, so one saved
+             * meanwhile is seen */
+            Config::getInstance()->lock();
+            foreach (explode(',', (string)$uuid) as $item) {
+                if (preg_match('/^[0-9a-f-]{36}$/i', $item)) {
+                    $this->checkAndThrowValueInUse($item);
+                }
+            }
+        }
+        return $this->delChecked('clientprofiles', $uuid);
+    }
+
+    public function toggleClientprofileAction($uuid, $enabled = null)
+    {
+        return $this->toggleChecked('clientprofiles', $uuid, $enabled);
+    }
+
     /* conditional forwarding */
     public function searchConditionalAction()
     {
