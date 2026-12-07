@@ -132,7 +132,7 @@ LOCK = "/var/run/notify.lock"
 # and logger (see partly_sent), and that Apprise.notify still
 # applies emojis before convert_between (see with_link); and that plugins still hold their settings
 # as attributes, which the dialog compares (see same_settings).
-FILE_ARGS_APPRISE = "2.3.0"
+FILE_ARGS_APPRISE = "2.4.0"
 FILE_ARGS = {
     "NotifyDiscord": ("template",), "NotifyTelegram": ("template",), "NotifySlack": ("template",),
     "NotifyWorkflows": ("template",), "NotifyFCM": ("keyfile",), "NotifyVapid": ("keyfile", "subfile"),
@@ -155,17 +155,18 @@ PRIVATE_TOKENS = {
 # Apprise to decide (by plugin class, subclasses included; None for every service). Some always
 # differ, e.g. emojis, which left out are unset rather than no; the tests find those. Others depend
 # on the rest of the channel, read from each plugin's own code: Email's mode is no encryption for
-# mailto:// and its pgp encrypt with wkd, ntfy's mode and auth follow the host and the user, Matrix's
-# mode and discovery the login, Slack's blocks a template, Office 365's mode the sender's domain,
-# FCM's mode the key file.
+# mailto:// and its pgp encrypt with wkd, ntfy's mode and auth follow the host and the user, the
+# mode of Fluxer, Stoat, Vikunja and Sparetext the host, Matrix's mode and discovery the login,
+# Slack's blocks a template, Office 365's mode the sender's domain, FCM's mode the key file.
 # Checked against FILE_ARGS_APPRISE, as those are
 NO_DEFAULT = {
     None: ("emojis",), "NotifyEmail": ("mode", "pgp"), "NotifyNtfy": ("mode", "auth"),
-    "NotifyMastodon": ("visibility",), "NotifyPushplus": ("channel",), "NotifyRevolt": ("format",),
+    "NotifyMastodon": ("visibility",), "NotifyPushplus": ("channel",), "NotifyRevolt": ("mode", "format"),
     "NotifyBark": ("archive",), "NotifyDot": ("border", "dither_type", "dither_kernel"), "NotifyJoin": ("image",),
     "NotifyLametric": ("mode",), "NotifyTelegram": ("detect",), "NotifySNS": ("mode",),
     "NotifyFluxer": ("mode", "format"), "NotifyMatrix": ("mode", "discovery"), "NotifySlack": ("blocks",),
     "NotifyRocketChat": ("avatar",), "NotifyOffice365": ("mode",), "NotifyFCM": ("mode", "color"),
+    "NotifyVikunja": ("mode",), "NotifySparetext": ("mode",),
 }
 # files that may instead be fetched from an https address; private keys are never fetched
 REMOTE_FILE_ARGS = ("template", "pgppub")
@@ -1944,7 +1945,7 @@ def apprise_services():
         basic = set(sorted(keys, key=len)[0])
         tokens = {}
         hidden = {k for c in plugin_classes(protocols[0]) for k in PRIVATE_TOKENS.get(c, ())}
-        # a token another name of which is private, e.g. Revolt's targets, read also as target_channel
+        # a token another name of which is private, e.g. Stoat's targets, read also as target_channel
         hidden |= {k for k, t in entry["details"]["tokens"].items()
                    if any(o.get("private") and o.get("map_to", n) == t.get("map_to", k)
                           for n, o in entry["details"]["tokens"].items())}
@@ -1965,7 +1966,8 @@ def apprise_services():
         if "schema" in tokens:
             tokens["schema"]["basic"] = len(tokens["schema"].get("values") or protocols) > 1
             values = tokens["schema"].get("values") or protocols
-            secure = [v for v in values if v in (entry.get("secure_protocols") or [])]
+            # in Apprise's order, which names an alias after the scheme, e.g. telegram:// after tgram://
+            secure = [v for v in (entry.get("secure_protocols") or []) if v in values]
             tokens["schema"]["default"] = tokens["schema"].get("default") or (secure or values)[0]
         service_id = protocols[0]
         # several formats: the message's own is used unless one is chosen, from those it takes
@@ -1996,11 +1998,14 @@ def apprise_services():
                 if label:
                     field.update(label=label[0], hint=label[1])
             options[str(key)] = field
+        # other names Apprise reads an option under, e.g. MAX's v= for version=
+        aliases = {str(k): str(a["alias_of"]) for k, a in entry["details"]["args"].items()
+                   if str(a.get("alias_of")) in options}
         # query names a template fills itself, e.g. Nextcloud Talk's ?secret={secret}
         filled = {k.lower() for t in templates for k in re.findall(r"[?&](\w+)=\{", t)}
         services[service_id] = {"id": service_id, "name": str(entry["service_name"]),
                                 "setup": str(entry.get("setup_url") or ""), "templates": templates,
-                                "tokens": tokens, "options": options, "filled": filled}
+                                "tokens": tokens, "options": options, "aliases": aliases, "filled": filled}
         for protocol in protocols:
             schemas.setdefault(protocol.lower(), service_id)
 
@@ -2097,7 +2102,9 @@ def run_services():
     services, _ = apprise_services()
     result = []
     for service in sorted(services.values(), key=lambda s: s["name"].lower()):
-        fields = sorted(service["tokens"].values(), key=lambda f: f["key"] != "schema")
+        # a single token a list fills, e.g. ntfy's topic, is the list holding one
+        keys = readable(service)
+        fields = sorted((f for f in service["tokens"].values() if f["key"] in keys), key=lambda f: f["key"] != "schema")
         if len(fields) and fields[0]["key"] == "schema" and len(fields[0].get("values", [])) < 2:
             fields = fields[1:]  # nothing to choose
         fields += sorted(service["options"].values(), key=lambda f: (f["common"], f["label"].lower()))
@@ -2298,22 +2305,33 @@ def describe_url(url, keep_secrets=False):
     if plugin is None or service is None:
         return {"service": "", "custom": True} if url else {"service": ""}
     parsed = apprise_results(url) or {}
-    # a list and a single token Apprise fills from it, e.g. ntfy's targets and topic: the list
-    lists = {f["map_to"] for f in service["tokens"].values() if f["type"] == "list"}
-    values = {key: field_text(parsed.get(f["map_to"])) for key, f in service["tokens"].items()
-              if (f["type"] == "list" or f["map_to"] not in lists) and parsed.get(f["map_to"]) not in (None, "", [], ())}
+    values = token_fields(service, parsed)
     values["schema"] = url_schema(url)
+    # what each other part of the query changes as Apprise reads the URL without it, by name, a
+    # repeat with it
+    head, pairs = url.split("?", 1)[0], query_pairs(url_query(url))
+    fields = {**service["tokens"], **service["options"]}
+    named = {**fields, **{alias: service["options"][key] for alias, key in service["aliases"].items()}}
+    others = {}
+    for name in dict.fromkeys(key for _, key, _ in pairs if key not in named and key not in service["filled"]):
+        without = with_query(head, "&".join(t for t, key, _ in pairs if key != name))
+        other = apprise_results(without) or {}
+        others[name] = (without, {f["map_to"] for f in fields.values() if other.get(f["map_to"]) != parsed.get(f["map_to"])})
+    folded = set().union(*(changed for _, changed in others.values()))
     # options as Apprise renders them, under the names the fields use, less the defaults the bare
-    # URL renders; then the URL's own spelling
+    # URL renders; then the URL's own spelling, unless another part is read into the same setting,
+    # e.g. Email's name= into from=
     rendered = plugin.url(privacy=False)
     head, _, query = rendered.partition("?")
     # bare, but for what its form fills itself, e.g. Nextcloud Talk's ?secret=
     plain = one_plugin(with_query(head, "&".join(t for t, k, _ in query_pairs(query) if k in service["filled"])))[0]
     defaults = url_args(plain.url(privacy=False)) if plain is not None else {}
     for source in (rendered, url):
-        for _, key, value in query_pairs(url_query(source)):
-            option = service["options"].get(key)
-            if option is None or source is rendered and defaults.get(key) == value:
+        for _, name, value in query_pairs(url_query(source)):
+            option = service["options"].get(service["aliases"].get(name, name))
+            key = option["key"] if option else name
+            if option is None or source is rendered and defaults.get(name) == value \
+                    or source is url and option["map_to"] in folded and key in values:
                 continue
             if option["type"] == "bool":
                 values[key] = "yes" if parse_bool(value, False) else "no"
@@ -2334,20 +2352,19 @@ def describe_url(url, keep_secrets=False):
     rebuilt = with_query(rebuilt, query_from(service, values)) if rebuilt is not None else None
     if rebuilt is None:
         return {"service": "", "custom": True}
-    # each other part of the query, as Apprise reads the URL without it: read into a field, which then
-    # holds it; read otherwise, e.g. a json:// +header, so kept; or ignored, so dropped
-    head, pairs = url.split("?", 1)[0], query_pairs(url_query(url))
-    fields = {**service["tokens"], **service["options"]}
+    # each other part of the query: read into a field, which then holds it; read otherwise, e.g. a
+    # json:// +header, so kept; or ignored, so dropped. An option's name is its field's, held there
+    # or dropped
     held = {fields[k]["map_to"] for k in values if k in fields}
     kept = []
-    # by name, a repeat with it; an option's name is its field's, held there or dropped
-    for name in dict.fromkeys(key for _, key, _ in pairs if key not in fields and key not in service["filled"]):
-        without = with_query(head, "&".join(t for t, key, _ in pairs if key != name))
-        other = apprise_results(without) or {}
-        changed = {f["map_to"] for f in fields.values() if other.get(f["map_to"]) != parsed.get(f["map_to"])}
+    for name, (without, changed) in others.items():
         if not (changed and changed <= held) and not same_settings(url, plugin, without):
             kept += [t for t, key, _ in pairs if key == name]
-    if not same_url(with_query(rebuilt, "&".join(kept)), url):
+    rebuilt = with_query(rebuilt, "&".join(kept))
+    # what another part folds into a field is read from Apprise's rendering, which can lose some of
+    # it, e.g. a name= that is an address
+    again = one_plugin(rebuilt)[0] if folded else plugin
+    if not same_url(rebuilt, url) or again is None or plugin_settings(again, folded) != plugin_settings(plugin, folded):
         return {"service": "", "custom": True}  # a URL the fields cannot hold
     if kept:
         values[QUERY_FIELD] = "&".join(kept)
@@ -2366,6 +2383,20 @@ def describe_url(url, keep_secrets=False):
             used[key] = text
     return {"service": service["id"], "saved": sorted(k for k in values if k in private), "used": used,
             "fields": {k: v for k, v in values.items() if keep_secrets or k not in private | {QUERY_FIELD}}}
+
+
+def readable(service):
+    """The tokens read back from a URL: a list and a single token Apprise fills from it, e.g. ntfy's
+    targets and topic, are read as the list."""
+    lists = {f["map_to"] for f in service["tokens"].values() if f["type"] == "list"}
+    return {key for key, f in service["tokens"].items() if f["type"] == "list" or f["map_to"] not in lists}
+
+
+def token_fields(service, parsed):
+    """The token fields as Apprise reads them, from its url_to_dict results."""
+    keys = readable(service)
+    return {key: field_text(parsed.get(f["map_to"])) for key, f in service["tokens"].items()
+            if key in keys and parsed.get(f["map_to"]) not in (None, "", [], ())}
 
 
 def compose(service, values):
@@ -2404,7 +2435,8 @@ def compose(service, values):
             if token["type"] == "list":
                 filled[key] = "/".join(urllib.parse.quote(item, safe="") for item in split_list(value))
             elif key == "host":
-                filled[key] = urllib.parse.quote(value, safe="[]:")
+                # an IPv6 address in brackets, as a URL takes it
+                filled[key] = urllib.parse.quote(f"[{value}]" if ipv6_address(value) else value, safe="[]:")
             elif key in ("path", "fullpath"):
                 filled[key] = urllib.parse.quote(value, safe="/")
             else:
@@ -2421,8 +2453,15 @@ def compose(service, values):
     return None, labels
 
 
+def ipv6_address(value):
+    try:
+        return ipaddress.ip_address(value).version == 6
+    except ValueError:
+        return False
+
+
 def split_list(value):
-    return [item for item in re.split(r"[\s,]+", value) if item]
+    return [item.strip() for item in value.split(",") if item.strip()]
 
 
 def several_urls(url):
@@ -2461,7 +2500,7 @@ def one_plugin(url, typed=False, asset=None):
 def refused(url):
     """Why a URL is not given to Apprise at all, or "": a string its add() would split into several
     services, the later ones unchecked, one naming a file, one for a service missing a module it
-    needs (NEEDS_ONE_OF), or one Apprise would send elsewhere."""
+    needs (NEEDS_ONE_OF)."""
     if several_urls(url):
         return "Give one URL per channel; add a channel for each further service."
     local = local_file_args(url)
@@ -2477,34 +2516,12 @@ def refused(url):
     escaped = [k for k, v in values.items() if k in args and k in REMOTE_FILE_ARGS and urllib.parse.unquote(v) != v]
     if escaped:
         return f"Give the address for {', '.join(escaped)} without % escapes; Apprise decodes it a second time."
-    # Apprise does not read every IPv6 address, e.g. not one in uppercase, with some zone IDs, or
-    # (from 2.3) one outside brackets with a zone ID or a port: ntfy, Fluxer and LaMetric then take
-    # it for no server and send to their cloud, unless told the mode, and email drops it
     results = apprise_results(url) or {}
     missing = missing_modules(str(results.get("schema") or ""))
     if missing:
         # not offered in the dialog either; a pasted URL is held to the same
         return f"This service needs the Python module {' or '.join(missing[0])}, which is not installed."
-    host = str(results.get("host") or "")
-    told = "mode" in (results.get("qsd") or {})
-    given = re.match(r"[^:]*:[/\\]*(?:[^/\\?]*@)?\[", url or "")
-    # an IPv6 server given, bracketed or not, that Apprise read as none; unless cloud mode was asked for
-    if results and not host and (given or ipv6_server(url)) and not (told and results.get("mode") == "cloud"):
-        return "Apprise cannot read this server address; give the server's name, or an address in lowercase without a zone ID."
     return ""
-
-
-def ipv6_server(url):
-    """Whether a URL names its server by an IPv6 address outside brackets, with a port or not."""
-    found = re.match(r"[^:]*:[/\\]*(?:[^/\\?]*@)?([^/\\?#]*)", url or "")
-    server = urllib.parse.unquote(found.group(1)) if found else ""
-    for address in (server, server.rpartition(":")[0]):
-        try:
-            if ipaddress.ip_address(address).version == 6:
-                return True
-        except ValueError:
-            pass
-    return False
 
 
 def check_url(url, typed=False):
@@ -2546,8 +2563,15 @@ def from_service(service_id, fields, stored):
     if url is None:
         needed = ", ".join(wanted) if wanted else "the fields this service needs"
         return "", {}, f"Fill in {needed}; see the setup guide if you are unsure."
-    query = query_from(service, values)
-    return with_query(url, query), files, ""
+    url = with_query(url, query_from(service, values))
+    # a field filled in that Apprise reads as empty, e.g. CUPS printers it reads as the server: the
+    # fields cannot say what is meant
+    read, keys = token_fields(service, apprise_results(url) or {}), readable(service) - {"schema"}
+    lost = [str(f["label"]) for k, f in service["tokens"].items()
+            if k in keys and str(values.get(k, "")).strip(" /") and not read.get(k, "").strip(" /")]
+    if lost:
+        return "", {}, f"Apprise does not read {', '.join(lost)} as filled in; see the setup guide."
+    return url, files, ""
 
 
 def shown_url(plugin, url):

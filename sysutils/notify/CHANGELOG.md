@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11 - 2026-12-08
+
+- Apprise 2.4.0, adding anypush, CallMeBot, CallMeMCP, CUPS and IPP printers, MAX, NextMsg, Notifly, Opush, Sparetext, Taskade, Teltonika, textbee, Vikunja, VK, WAHA and WirePusher; Revolt is now Stoat.
+- An email sender's name goes in From, e.g. `Firewall <fw@example.com>`.
+- IPv6 server addresses are no longer refused, and one entered as Hostname works with a Port.
+- List entries are separated by commas only, so an entry can hold spaces.
+
 ## 1.10_1 - 2026-11-29
 
 - Channels hide everything Apprise masks, now including Gorush device tokens, LINE recipient IDs and an SMSEagle token given as user=.

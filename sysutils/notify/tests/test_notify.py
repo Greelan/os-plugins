@@ -102,27 +102,31 @@ class StoredFiles(Case):
         result = self.build("discord", template="http://example.com/t.json", **self.WEBHOOK)
         self.assertIn("https://", result["error"])
 
-    def test_an_address_apprise_would_send_to_the_cloud_is_refused(self):
-        # Apprise leaves the port in the host of some IPv6 addresses, and ntfy, Fluxer and LaMetric
-        # then take it for no address and send to their cloud
-        for url in ("ntfy://[fe80::1%25igb1]:8080/alerts", "ntfys://fe80::1%25igb1:8080/alerts",
-                    "fluxer://[fe80::1%25igb1]:8080/123/token", "lametric://key@[fe80::1%25igb1]:8080",
-                    "ntfys://[FD00::5]:8080/alerts", "ntfy://[::ffff:10.0.0.5]:8080/alerts", "fluxer://[FD00::5]:8080/123/token",
-                    # a zone ID Apprise does not take for one, port or not
-                    "ntfy://[fe80::1%25igb0_vlan10]/alerts", "fluxer://[fe80::1%25em0.100]/123/token", "ntfy://[fd00::5%25em0]/alerts",
-                    # outside brackets, which Apprise 2.3 reads as no server
-                    "ntfy://fe80::1%25igb0_vlan10/alerts", "fluxer://fe80::1%25igb1:8080/123/token",
-                    "lametric://key@fe80::1%25igb1:8080",
-                    # and email, which drops the host
-                    "mailtos://fw:pw@[fe80::1%25igb1]:587?to=a@example.org&from=fw@example.com"):
-            self.assertIn("cannot read this server address", notify.refused(url), url)
-            self.assertEqual(notify.deliver_once({"url": url}, "t", "b", "info")[0], False, url)
-        # where Apprise reads the address, sends where it is told, or reads another host
-        for url in ("ntfy://[fe80::1%25igb1]/alerts", "ntfy://[fd00::5]:8080/alerts", "ntfy://ntfy.example.com/alerts",
-                    "ntfy://alerts", "ntfys://ntfy.sh/alerts", "fluxer://[fd00::5]:8080/123/token",
-                    "json://[FD00::5]:8080/path", "ntfys://[FD00::5]:8080/alerts?mode=cloud", "mailtos://fw:pw@[fd00::25]:587?to=a@example.org",
-                    "ntfy://u@x@[fe80::1%25em0]:8080/topic"):
+    def test_a_server_address_is_left_to_apprise(self):
+        # however Apprise reads it, e.g. a zone ID it takes for no server
+        for url in ("ntfy://[fe80::1%25igb0_vlan10]/alerts", "ntfys://fe80::1%25igb1:8080/alerts",
+                    "mailtos://u:p@fe80::1%25igb1:587?to=a@example.com&from=b@example.com"):
             self.assertEqual(notify.refused(url), "", url)
+
+    def test_the_dialog_writes_an_ipv6_server_in_brackets(self):
+        result = self.build("ntfys", host="fe80::1%igb1", port="8080", targets="alerts")
+        self.assertIn("://[fe80::1%25igb1]:8080/", result.get("url", ""), result)
+        self.assertEqual(notify.one_plugin(result["url"])[0].port, 8080)
+
+    def test_a_list_entry_keeps_its_spaces(self):
+        # entries are separated by commas, as the field says; Vikunja takes a project's name
+        result = self.build("vikunjas", token="tk_abcdef123456", host="vikunja.example.com", targets="#Home Lab, #Office")
+        self.assertEqual(notify.one_plugin(result["url"])[0].targets, [("project", "Home Lab"), ("project", "Office")])
+
+    def test_a_single_field_a_list_fills_is_not_offered(self):
+        # ntfy's Topic is its Targets holding one, which the dialog fills from them
+        fields = next(s["fields"] for s in notify.run_services() if s["id"] == "ntfys")
+        self.assertEqual([f["key"] for f in fields if f["key"] in ("topic", "targets")], ["targets"])
+
+    def test_fields_apprise_reads_as_others_are_refused(self):
+        # a secure CUPS URL is always for a print server, so a printer alone is read as one
+        self.assertIn("Printers", self.build("cupss", targets="OfficePrinter").get("error", ""))
+        self.assertNotIn("error", self.build("cupss", schema="cups", targets="OfficePrinter"))
 
     def test_private_keys_are_pasted_not_fetched(self):
         result = self.build("mailtos", user="fw", password="pw", host="smtp.example.com", targets="a@example.com",
@@ -455,6 +459,8 @@ class StoredFiles(Case):
                     attr = "persistent_storage" if key == "store" else field.get("map_to") or key
                     before = getattr(pasted, attr, missing)
                     after = getattr(imported, attr, missing) if imported is not None else missing
+                    if callable(before):
+                        continue  # held under another name, e.g. Vikunja's color as color_by_type
                     if before is missing and after is missing:
                         continue
                     reached += 1
@@ -559,13 +565,6 @@ class StoredFiles(Case):
             self.assertIn("% escapes", error)
         self.assertIsNotNone(notify.check_url("discord://123456789/abcdefghijklmnop?template=https://example.com/t.json")[0])
 
-    def test_an_email_server_by_ipv6_with_a_zone_id_is_refused(self):
-        # Apprise reads no server there, outside brackets as inside
-        for host in ("fe80::1%25igb1:587", "[fe80::1%25igb1]:587"):
-            self.assertIn("cannot read this server address",
-                          notify.refused(f"mailtos://u:p@{host}?to=a@example.com&from=b@example.com"), host)
-        self.assertEqual(notify.refused("mailtos://u:p@[fd00::5]:587?to=a@example.com&from=b@example.com"), "")
-
     def test_a_header_with_a_leading_space_stays_write_only(self):
         # Apprise reads a leading space as +, a header that can carry a credential: kept, never shown
         for url in ("jsons://h/?%20Authorization=secret", "jsons://h/?+Authorization=secret", "jsons://h/?-x=secret"):
@@ -648,10 +647,10 @@ class StoredFiles(Case):
                 shown.append((url, "targets"))
         self.assertEqual(shown, [], "add them to PRIVATE_TOKENS")
         self.assertNotIn("user", notify.describe_url("bulkvs://MyBulkUser:S3cretPassw0rd@15551234567/15557654321")["fields"])
-        # and a token Apprise marks private under another name, e.g. Revolt's channel as target_channel
+        # and a token Apprise marks private under another name, e.g. Stoat's channel as target_channel
         described = notify.describe_url("revolt://BOTTOKENabcdefC/targetchan1")
         self.assertEqual((described["service"], described["fields"].get("targets"), "targets" in described["saved"]),
-                         ("revolt", None, True))
+                         ("stoats", None, True))
 
     def test_apprise_masks_only_through_pprint(self):
         # plugin_secrets reads what Apprise masks from the plugin's pprint: with pprint masking
@@ -676,6 +675,45 @@ class StoredFiles(Case):
         fields = notify.describe_url("discord://1/abc?format=markdown;avatar=no")["fields"]
         self.assertEqual((fields["format"], fields["avatar"]), ("markdown", "no"))
         self.assertEqual(notify.describe_url("discord://1/abc?FORMAT=%20text%20")["fields"]["format"], "text")
+
+    def test_a_new_channel_takes_the_scheme_apprise_names_first(self):
+        # its first secure one, not an alias added later, e.g. telegram:// or Revolt's
+        services = notify.apprise_services()[0]
+        self.assertEqual([services[s]["tokens"]["schema"]["default"] for s in ("tgram", "stoats", "ntfys")],
+                         ["tgram", "stoats", "ntfys"])
+
+    def test_a_part_apprise_folds_into_a_field_shows_there(self):
+        # Email's name=, no field from Apprise 2.4, is read into the sender: From shows both
+        url = "mailtos://fw:pw@mail.example.com?from=fw@example.com&to=a@example.org&name=Firewall"
+        described = notify.describe_url(url)
+        self.assertEqual(described.get("fields", {}).get("from"), "Firewall <fw@example.com>")
+        saved, _, error = notify.from_service(described["service"], described["fields"], url)
+        self.assertEqual((error, notify.one_plugin(saved)[0].from_addr), ("", ("Firewall", "fw@example.com")))
+
+    def test_a_channel_opened_and_saved_unchanged_keeps_its_settings(self):
+        # where Apprise's own rendering loses a setting, e.g. a name= that is an address or its app
+        # ID, or an option under its short name
+        for url in ("mailtos://fw:pw@mail.example.com?to=a@example.org&from=fw@example.com&name=noreply@example.com",
+                    "mailtos://fw:pw@mail.example.com?to=a@example.org&from=fw@example.com&name=Apprise",
+                    "pagertree://int_abcdefgh?thirdparty=mine&tid=xyz", "workflow://example.com/1/1?pa=yes&powerautomate=no",
+                    "max://AbCdEf0123456789xyz/12345?v=2"):
+            described = notify.describe_url(url, keep_secrets=True)
+            if described.get("custom"):
+                continue
+            saved, _, error = notify.from_service(described["service"], described["fields"], url)
+            self.assertTrue(notify.same_settings(url, notify.one_plugin(url)[0], saved), (url, saved))
+
+    def test_an_option_under_its_short_name_opens_in_its_field(self):
+        url = "max://AbCdEf0123456789xyz/12345?v=2"
+        described = notify.describe_url(url, keep_secrets=True)
+        self.assertEqual(described["fields"].get("version"), "2")
+        saved, _, _ = notify.from_service("max", {**described["fields"], "version": "1"}, url)
+        self.assertEqual(notify.one_plugin(saved)[0].version, "1")
+        url = "pagertree://int_abcdefgh?tid=xyz"
+        described = notify.describe_url(url, keep_secrets=True)
+        self.assertEqual(described["fields"].get("thirdparty"), "xyz")
+        saved, _, _ = notify.from_service("pagertree", {**described["fields"], "thirdparty": "typed"}, url)
+        self.assertEqual(notify.one_plugin(saved)[0].thirdparty, "typed")
 
     def test_a_delivery_that_trips_fails_alone(self):
         saved = notify.deliver_once
