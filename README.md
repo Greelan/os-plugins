@@ -17,7 +17,7 @@ pkg update
 
 Plugins are then installed from the web UI under **System > Firmware > Plugins**. Find the relevant package and click **+**.
 
-Plugins support the current and previous OPNsense series.
+Plugins require OPNsense 26.1.11 or later, or Business Edition 26.4.1p2 or later.
 
 ## Plugins
 
