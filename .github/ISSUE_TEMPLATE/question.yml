@@ -1,6 +1,5 @@
 name: Question
 description: Ask how something in one of these plugins works.
-labels: [question]
 body:
   - type: markdown
     attributes:

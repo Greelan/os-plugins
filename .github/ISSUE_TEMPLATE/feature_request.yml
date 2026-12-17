@@ -1,6 +1,5 @@
 name: Feature request
 description: Suggest a change to one of these plugins, or a new plugin.
-labels: [enhancement]
 body:
   - type: markdown
     attributes:

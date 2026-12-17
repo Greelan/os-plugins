@@ -1,6 +1,5 @@
 name: Bug report
 description: Something in one of these plugins does not work as it should.
-labels: [bug]
 body:
   - type: markdown
     attributes:
