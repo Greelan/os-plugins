@@ -38,10 +38,10 @@ namespace {
     require __DIR__ . '/../../../tools/tests/bootstrap.php';
     require getenv('OPNSENSE_CORE') . '/src/opnsense/mvc/app/config/AppConfig.php';
 
-    /* an empty config.xml, and no waiting for configd, which is not running */
+    /* a config.xml with only the certificates given, if any, and no waiting for configd, which is not running */
     $conf = sys_get_temp_dir() . '/blocky-harness-' . getmypid();
     @mkdir($conf);
-    file_put_contents("{$conf}/config.xml", "<?xml version=\"1.0\"?>\n<opnsense/>\n");
+    file_put_contents("{$conf}/config.xml", "<?xml version=\"1.0\"?>\n<opnsense>" . ($argv[2] ?? '') . "</opnsense>\n");
     new OPNsense\Core\AppConfig(['application' => ['configDir' => $conf], 'globals' => ['simulate_mode' => '1']]);
 
     /* the model as a new request loads it: no relation options kept from an earlier one */

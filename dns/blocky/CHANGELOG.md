@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8_1 - 2026-12-17
+
+- PyYAML 6.0.5.
+- Requires OPNsense 26.1.11 or later, or Business Edition 26.4.1p2 or later.
+- A deny list entry without a source defines a group with no entries; a client mapped only to such groups is not filtered.
+- Cache exclusions are checked as Go reads them, so a pattern that would stop Blocky is refused.
+- A list source of only spaces is refused.
+
 ## 1.8 - 2026-12-06
 
 - Blocky 0.38.0.

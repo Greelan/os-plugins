@@ -229,10 +229,10 @@
                 <Required>Y</Required>
                 <MinimumValue>0</MinimumValue>
             </prefetchMaxItemsCount>
-            <cacheExclude type="CSVListField">
+            <cacheExclude type=".\CacheExcludeField">
                 <AsList>Y</AsList>
                 <FieldSeparator>,</FieldSeparator>
-                <Mask>/^\/.*\/$/</Mask>
+                <Mask>/^\/[^\r\n]*\/$/</Mask>
                 <MaskPerItem>Y</MaskPerItem>
                 <ValidationMessage>Enter each pattern between slashes, e.g. /\.example\.com$/.</ValidationMessage>
             </cacheExclude>
@@ -357,9 +357,9 @@
                 <Mask>/^[^\s,]{1,64}$/u</Mask>
                 <ValidationMessage>Enter a group name without spaces or commas.</ValidationMessage>
             </group>
+            <!-- empty: the group has no entries, as Blocky reads an empty list -->
             <source type="TextField">
-                <Required>Y</Required>
-                <Mask>/^[^\p{Cc}]+$/u</Mask>
+                <Mask>/^(?=\s*\S)[^\p{Cc}]+$/u</Mask>
                 <ValidationMessage>Enter a URL, a local file path or an inline list entry.</ValidationMessage>
             </source>
             <description type="DescriptionField"/>
@@ -377,7 +377,7 @@
             </group>
             <source type="TextField">
                 <Required>Y</Required>
-                <Mask>/^[^\p{Cc}]+$/u</Mask>
+                <Mask>/^(?=\s*\S)[^\p{Cc}]+$/u</Mask>
                 <ValidationMessage>Enter a URL, a local file path or an inline list entry.</ValidationMessage>
             </source>
             <description type="DescriptionField"/>
@@ -846,6 +846,10 @@
         <redis>
             <address type="TextField">
                 <AllowNewlines>N</AllowNewlines>
+                <!-- Blocky connects to an address with a leading slash as a Unix socket, as root: only the one
+                     the Redis plugin (databases/redis) opens is taken -->
+                <Mask>/^([^\/].*|\/var\/run\/redis\/redis\.sock)$/D</Mask>
+                <ValidationMessage>Enter a host and port, or the Redis plugin socket /var/run/redis/redis.sock.</ValidationMessage>
             </address>
             <username type="TextField"/>
             <password type=".\SecretField">
@@ -877,9 +881,9 @@
             </sentinelPassword>
             <sentinelAddresses type="CSVListField">
                 <AsList>Y</AsList>
-                <Mask>/^ *([^\s'"\p{C}]+ *)?$/u</Mask>
+                <Mask>/^ *([^\/\s'"\p{C}][^\s'"\p{C}]* *)?$/u</Mask>
                 <MaskPerItem>Y</MaskPerItem>
-                <ValidationMessage>Enter each sentinel as host:port, without spaces or quotes.</ValidationMessage>
+                <ValidationMessage>Enter each sentinel as host:port, without spaces or quotes; not Unix sockets.</ValidationMessage>
             </sentinelAddresses>
         </redis>
     </items>

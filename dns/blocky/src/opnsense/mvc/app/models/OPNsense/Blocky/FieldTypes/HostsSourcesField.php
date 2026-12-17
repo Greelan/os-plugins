@@ -29,12 +29,15 @@
 namespace OPNsense\Blocky\FieldTypes;
 
 use OPNsense\Base\FieldTypes\CSVListField;
+use OPNsense\Base\Validators\CallbackValidator;
+use OPNsense\Blocky\Blocky;
 
 /**
  * Class HostsSourcesField
  *
  * Hosts file sources, each trimmed as core's HostnameField trims its value. The template trims
  * each again as Python does, which takes more, so the model's mask refuses what is left around one.
+ * A file on disk must be one the plugin keeps, or the system hosts file.
  *
  * @package OPNsense\Blocky\FieldTypes
  */
@@ -49,5 +52,27 @@ class HostsSourcesField extends CSVListField
             $this->internalFieldSeparator,
             (string)$value
         ))));
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function getValidators()
+    {
+        $validators = parent::getValidators();
+
+        if ($this->internalValue != null) {
+            $validators[] = new CallbackValidator(["callback" => function ($data) {
+                foreach ($this->iterateInput((string)$data) as $source) {
+                    if (!Blocky::isAllowedFile($source, Blocky::HOSTS_FILES)) {
+                        return [gettext('A file must be /etc/hosts or in /usr/local/etc/blocky/lists.')];
+                    }
+                }
+                return [];
+            }
+            ]);
+        }
+
+        return $validators;
     }
 }

@@ -30,13 +30,16 @@ namespace OPNsense\Blocky\FieldTypes;
 
 use OPNsense\Base\FieldTypes\BaseField;
 use OPNsense\Base\FieldTypes\UpdateOnlyTextField;
+use OPNsense\Base\Validators\CallbackValidator;
+use OPNsense\Blocky\Blocky;
 
 /**
  * Class SecretField
  *
  * A write-only secret: an empty value keeps the saved one, as for UpdateOnlyTextField, and
  * CLEAR, which nobody can type, removes it. The page sends CLEAR for its Clear Saved Value link, so a
- * removal passes through the model's validation like any other change.
+ * removal passes through the model's validation like any other change. Blocky reads a secret from the
+ * file a file: value names, as root, so that is one in the plugin's own directory.
  *
  * @package OPNsense\Blocky\FieldTypes
  */
@@ -54,5 +57,26 @@ class SecretField extends UpdateOnlyTextField
             return;
         }
         parent::setValue($value);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function getValidators()
+    {
+        $validators = parent::getValidators();
+
+        if ($this->internalValue != null) {
+            /* the stored value: core before 26.1.8 passes a write-only field's empty text */
+            $validators[] = new CallbackValidator(["callback" => function () {
+                if (!Blocky::isAllowedSecret($this->internalValue)) {
+                    return [gettext('A file: value must name a file in /usr/local/etc/blocky/secrets.')];
+                }
+                return [];
+            }
+            ]);
+        }
+
+        return $validators;
     }
 }

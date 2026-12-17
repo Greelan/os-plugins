@@ -45,10 +45,6 @@ foreach ([
 }
 
 /* no socket of the page's choosing */
-foreach (['127.0.0.1:6379' => true, 'mymaster' => true, '/var/run/redis/redis.sock' => true,
-    '/var/run/configd.socket' => false, '/var/run/redis/redis.sock/' => false] as $address => $allowed) {
-    check("Redis address {$address}", Blocky::isAllowedRedisAddress($address), $allowed);
-}
 foreach (['tcp://127.0.0.1:6000' => true, 'file:/usr/local/etc/blocky/secrets/dnstap' => true, '' => false,
     'TCP://127.0.0.1:6000' => false, 'unix:/var/run/configd.socket' => false, '/var/run/x.sock' => false,
     'tcp://127.0.0.1' => false] as $target => $allowed) {

@@ -101,6 +101,15 @@ class Template(unittest.TestCase):
         self.assertEqual(doc["queryLog"]["ignore"], {"clients": ["192.168.1.1", "10.0.0.0/8", "*-ap"]})
         self.assertNotIn("ignore", render(queryLog={"type": "none", "ignoreClients": "192.168.1.1"})["queryLog"])
 
+    def test_a_list_group_with_no_entries(self):
+        # an entry without a source defines its group, which Blocky reads as an empty list
+        doc = render(denylists=[{"enabled": "1", "group": "ads", "source": "https://example.com/ads.txt"},
+                                {"enabled": "1", "group": "ads", "source": ""},
+                                {"enabled": "1", "group": "bypass", "source": ""},
+                                {"enabled": "1", "group": "kids"},
+                                {"enabled": "0", "group": "off", "source": ""}])
+        self.assertEqual(doc["blocking"]["denylists"], {"ads": ["https://example.com/ads.txt"], "bypass": [], "kids": []})
+
     def test_free_text_stays_a_value(self):
         # each value tries to open a top-level section of its own; none may appear
         cases = [

@@ -301,14 +301,25 @@ class Mapper:
         for path, (name, key_field, entry_field) in ENTRIES.items():
             for key, entries in self.mapping(path):
                 label = "%s.%s" % (path, key)
+                if name == "denylists" and entries is None:
+                    entries = []  # Blocky reads a list group left null as an empty one
+                rows, warnings = len(self.arrays.get(name, [])), len(self.warnings)
                 for item in entries if isinstance(entries, list) else [entries]:
                     found = self.sources("" if item is None else str(item), label) if entry_field == "source" \
                         else [text(item) or ""]
                     for entry in found:
                         self.row(name, {key_field: str(key), entry_field: entry}, "%s: %s" % (label, entry))
+                if name == "denylists" and len(self.arrays.get(name, [])) == rows and len(self.warnings) == warnings:
+                    # a deny list group with no entries, which an entry without a source defines; an allow
+                    # list group needs entries, as Blocky does not filter by an empty one
+                    self.row(name, {key_field: str(key), entry_field: ""}, label)
         for path, (name, key_field, value_field) in MAPS.items():
             for key, value in self.mapping(path):
-                self.row(name, {key_field: str(key), value_field: text(value) or ""}, "%s.%s" % (path, key))
+                label = "%s.%s" % (path, key)
+                if path == "blocking.clientGroupsBlock" and value in (None, []):
+                    self.warnings.append("%s: an empty list, which Blocky reads as no entry; not imported." % label)
+                    continue
+                self.row(name, {key_field: str(key), value_field: text(value) or ""}, label)
         self._client_profiles()
         self._bootstrap()
         self._schedules()

@@ -160,6 +160,27 @@ class Importer(unittest.TestCase):
         self.assertEqual([row["source"] for row in result["arrays"]["denylists"]], ["ads.example"])
         self.assertEqual(result["scalars"]["hostsFile"]["sources"], "10.0.0.1 nas.lan")
 
+    def test_a_list_group_with_no_entries(self):
+        # Blocky knows a group it reads as an empty list; one whose entries were left out stays without a row
+        result = run("blocking:\n  denylists:\n    ads: [https://example.com/ads.txt]\n    bypass: []\n    kids:\n"
+                     "    notes:\n      - |\n        # nothing yet\n    refused: [lists/r.txt]\n"
+                     "  allowlists:\n    lan: []\n")
+        self.assertEqual([(row["group"], row["source"]) for row in result["arrays"]["denylists"]],
+                         [("ads", "https://example.com/ads.txt"), ("bypass", ""), ("kids", ""), ("notes", "")])
+        # an allow list group needs entries, as Blocky does not filter by an empty one
+        self.assertNotIn("allowlists", result["arrays"])
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertTrue(warned(result, "blocking.denylists.refused: blocky reads lists/r.txt as a file"))
+
+    def test_a_client_with_no_list_groups(self):
+        # Blocky reads an empty list as no entry, so the client gets the default groups
+        result = run("blocking:\n  denylists:\n    ads: [https://example.com/ads.txt]\n"
+                     "  clientGroupsBlock:\n    default: [ads]\n    192.168.60.0/24: []\n    sony*:\n")
+        self.assertEqual([(row["client"], row["groups"]) for row in result["arrays"]["clientgroups"]], [("default", "ads")])
+        self.assertTrue(warned(result, "blocking.clientGroupsBlock.192.168.60.0/24: "), result["warnings"])
+        self.assertTrue(warned(result, "blocking.clientGroupsBlock.sony*: "), result["warnings"])
+        self.assertTrue(all(w.endswith("not imported.") for w in result["warnings"]), result["warnings"])
+
     def test_keys_the_settings_have_no_field_for(self):
         result = run("blocking:\n  blackLists:\n    ads: [https://example.com/ads.txt]\n  blockTTL: 1m\n"
                      "certFile: /etc/blocky/cert.pem\nlog:\n  level: warn\n  target: /var/log/blocky.log\nfoo:\n  bar: 1\n")

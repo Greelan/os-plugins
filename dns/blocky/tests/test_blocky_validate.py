@@ -81,7 +81,7 @@ def model_fields():
             if kind == "ArrayField":
                 arrays[ref] = [(f.tag, f) for f in child]
             elif kind == "CertificateField":
-                continue  # needs core's trust store, which the harness has not got
+                continue  # names a certificate in core's trust store, see test_a_certificate_blocky_can_serve
             elif ref == "general.customZone":
                 continue  # left to Blocky, which checks it before Apply puts it in place
             elif kind:
@@ -118,8 +118,8 @@ def run_import(texts):
     return [(r["import"]["left"], r["import"]["errors"], r["xml"]) for r in harness([imported(t) for t in texts])]
 
 
-def harness(cases):
-    """model_harness.php's answer for each case."""
+def harness(cases, certificates=""):
+    """model_harness.php's answer for each case, with a trust store holding these <cert> entries."""
     if len(cases) > 500:
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 2) as pool:
             chunks = pool.map(harness, [cases[i:i + 500] for i in range(0, len(cases), 500)])
@@ -127,7 +127,7 @@ def harness(cases):
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
         handle.write(json.dumps(cases))  # one write: dump() writes piecemeal, which is slow
     try:
-        run = subprocess.run(["php", os.path.join(HERE, "model_harness.php"), handle.name],
+        run = subprocess.run(["php", os.path.join(HERE, "model_harness.php"), handle.name, certificates],
                              capture_output=True, text=True)
     finally:
         os.unlink(handle.name)
@@ -344,6 +344,15 @@ class ModelRefuses(unittest.TestCase):
 
     DEFAULT = {"general.enabled": "1"}
     UPSTREAM = {"enabled": "1", "group": "default", "server": "1.1.1.1"}
+    CERTIFICATE = (
+        "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUJqRENDQVRHZ0F3SUJBZ0lVV1gyMnZhL0ZwZlRDVFhiUENuMHhWUUpDRU9z"
+        "d0NnWUlLb1pJemowRUF3SXcKR2pFWU1CWUdBMVVFQXd3UFpHNXpMbVY0WVcxd2JHVXViR0Z1TUNBWERUSTJNVEl4TlRBNU1EYzBO"
+        "bG9ZRHpJeApNall4TVRJeE1Ea3dOelEyV2pBYU1SZ3dGZ1lEVlFRRERBOWtibk11WlhoaGJYQnNaUzVzWVc0d1dUQVRCZ2NxCmhr"
+        "ak9QUUlCQmdncWhrak9QUU1CQndOQ0FBVDhBVnkrTVJMQThmTnI2VnNNckRMM1B4TGNMZHlMaU1nckNtTEMKOEhwNUE3UTBRQnZM"
+        "WmFld1B4VDVKVHIrQ1FudDBtak9JMmV5RkxuSDE2QUV3Q01GbzFNd1VUQWRCZ05WSFE0RQpGZ1FVLzBaK3drM2YzeUVaUEIwcmcr"
+        "ZzRsQXZRd1E0d0h3WURWUjBqQkJnd0ZvQVUvMFord2szZjN5RVpQQjByCmcrZzRsQXZRd1E0d0R3WURWUjBUQVFIL0JBVXdBd0VC"
+        "L3pBS0JnZ3Foa2pPUFFRREFnTkpBREJHQWlFQWdab3QKVGZhVWJwZ1JveXg4VE51TnJlZXBHOTVTNmtSYk1nQjMvYVZXblBzQ0lR"
+        "Q3d5ZEhGK05CaEdndWF6MkFEeFpMdgpCUWpjeURoeE1NQVZZVjQ5bGtIL01BPT0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=")  # CN=dns.example.lan, self-signed
     DOH_STAMP = "sdns://AgcAAAAAAAAABzEuMC4wLjEAEmNsb3VkZmxhcmUtZG5zLmNvbQovZG5zLXF1ZXJ5"
 
     def messages(self, fields=None, **rows):
@@ -496,6 +505,44 @@ class ModelRefuses(unittest.TestCase):
         result = harness([imported(text)])[0]
         self.assertEqual((result["import"]["left"], result["import"]["errors"]), ([], []))
 
+    @unittest.skipUnless(BLOCKY, "needs blocky")
+    def test_a_list_group_with_no_entries_blocky_runs_and_imports(self):
+        # Blocky knows the group, with no entries, rather than warning about one it does not know
+        rows = {"upstreams": [self.UPSTREAM],
+                "denylists": [{"enabled": "1", "group": "ads", "source": "https://example.com/ads.txt"},
+                              {"enabled": "1", "group": "bypass", "source": ""}],
+                "clientgroups": [{"enabled": "1", "client": "default", "groups": "ads"},
+                                 {"enabled": "1", "client": "192.168.60.0/24", "groups": "bypass"}]}
+        messages, xml = run_model([{"fields": self.DEFAULT, "rows": rows}])[0]
+        self.assertEqual(messages, {})
+        text, error = rendered(xml)
+        self.assertIsNone(error)
+        with tempfile.NamedTemporaryFile("w", suffix=".yml") as handle:
+            handle.write(text)
+            handle.flush()
+            run = subprocess.run([BLOCKY, "validate", "--config", handle.name], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertNotIn("references undefined", run.stdout + run.stderr)
+        result = harness([imported(text)])[0]
+        self.assertEqual((result["import"]["left"], result["import"]["errors"]), ([], []))
+        root = ET.fromstring(result["xml"])
+        self.assertEqual([(row.findtext("group"), row.findtext("source") or "") for row in root.iter("denylists")
+                          if row.find("group") is not None], [("ads", "https://example.com/ads.txt"), ("bypass", "")])
+
+    def test_a_list_source_of_spaces(self):
+        # Blocky reads it as a file it cannot open
+        for section in ("denylists", "allowlists"):
+            self.assertIn(f"{section}.0.source", self.messages(**{section: [{"enabled": "1", "group": "g", "source": "  "}]}))
+
+    def test_an_allow_list_entry_needs_a_source(self):
+        # Blocky reads an empty allow list group as not one of allow lists only, and would not filter its clients
+        self.assertIn("allowlists.0.source", self.messages(allowlists=[{"enabled": "1", "group": "lan", "source": ""}]))
+
+    def test_a_client_with_no_list_groups(self):
+        # an empty list is no entry to Blocky, so the client would get the default groups
+        found = self.messages(clientgroups=[{"enabled": "1", "client": "10.0.0.5", "groups": ""}])
+        self.assertIn("clientgroups.0.groups", found)
+
     def test_a_key_given_twice_names_a_row(self):
         rows = [{"enabled": "1", "fromDomain": "a.lan", "toDomain": "b.lan"}, {"enabled": "1", "fromDomain": "A.lan.", "toDomain": "c.lan"}]
         found = self.messages(customdnsrewrite=rows)
@@ -567,12 +614,36 @@ class ModelRefuses(unittest.TestCase):
                                    ("[::1]:99999", True), (":0", False)):
                 self.assertEqual(field in self.messages({field: value}), refused, (field, value))
 
+    def test_a_certificate_blocky_can_serve(self):
+        # Blocky exits when it cannot read the certificate and key; a signing request has no certificate yet
+        store = (f"<cert><refid>whole</refid><descr>a</descr><crt>{self.CERTIFICATE}</crt><prv>a2V5</prv></cert>"
+                 f"<cert><refid>nokey</refid><descr>b</descr><crt>{self.CERTIFICATE}</crt></cert>"
+                 "<cert><refid>request</refid><descr>c</descr><csr>Y3Ny</csr><prv>a2V5</prv></cert>")
+        refids = {"whole": False, "nokey": True, "request": True, "gone": True, "": False}
+        results = harness([{"fields": {"general.certificate": refid}, "rows": {}} for refid in refids], store)
+        for (refid, refused), result in zip(refids.items(), results):
+            self.assertEqual("general.certificate" in [field for field, _ in result["messages"]], refused, refid)
+
     def test_cache_exclusions_as_go_compiles_them(self):
-        # Blocky compiles them with RE2 only once it serves, and exits on one it cannot; a comma splits one
+        # Blocky compiles them with RE2 only once it serves, and exits on one it cannot; a comma splits one.
+        # Each verdict is regexp.Compile's
         for value, refused in (("/\\.example\\.com$/", False), ("/^ad[sx]?\\./,/(?i)tracker/", False),
                                ("/a(b/", True), ("/(?=x)a/", True), ("/(a)\\1/", True), ("/a++/", True),
                                ("/a{1,3}/", True)):
             self.assertEqual("general.cacheExclude" in self.messages({"general.cacheExclude": value}), refused, value)
+        taken = ("", "\\*+ads", "\\\\1ads", "[\\w-.]+\\.ads", "[[:alnum:]-]+", "[]a]", "[^]a]", "[^\\d\\-_]", "(?P<n>a)(?<m>b)", "(?s-i:a)",
+                 "\\x2e\\x{2e}\\056", "\\Qa.b\\E", "\\pL\\p{^Lu}", "a{1000}", "([0-9a-f]{2}\\.){8}", "a{32}\\.b{40}", "a{02}", " a ",
+                 "(a{500})\\Q\\E{2}", "\\Qab\\E{3}")
+        refused = ("ads\\h", "\\Kads", "\\Rads", "\\Xads", "\\Nads", "\\eads", "\\cAads", "\\Zads", "\\Eads", "\\8", "\\o{101}", "[\\b]", "[]\\b]", "[^]\\b]",
+                   "[\\Qa\\E]", "\\p{Xan}", "\\p{L&}", "(?|a|b)", "(?#note)ads", "(?'n'a)", "(?x)a", "(?i-)a", "(?^)a", "(?<n>a)(?&n)",
+                   "(?P<n>a)(?P>n)", "(?R)", "(*UTF8)ads", "(?>a)", "a**", "a{2}{3}", "a{2}+", "a{1001}", "(a{40}){40}", " *a", "a\\ ",
+                   "[z-a]", "*a", "a)", "(a{500})\\Q\\E{3}", "a{500}\\Q\\E{3}")
+        patterns = [(pattern, False) for pattern in taken] + [(pattern, True) for pattern in refused]
+        results = run_model([{"fields": {"general.cacheExclude": f"/{pattern}/"}, "rows": {}} for pattern, _ in patterns])
+        for (pattern, expected), (messages, _) in zip(patterns, results):
+            self.assertEqual("general.cacheExclude" in messages, expected, pattern)
+        # the template drops a carriage return, which would leave Blocky \180
+        self.assertIn("general.cacheExclude", self.messages({"general.cacheExclude": "/\\\r180/"}))
 
     def test_values_blocky_takes(self):
         # prefix 0 is one bucket for all clients, concurrency 0 no limit, -1 attempts no retries (go-redis)
@@ -641,9 +712,12 @@ class ModelRefuses(unittest.TestCase):
         self.assertIn("bootstrap.0.content", self.messages(bootstrap=[{"enabled": "1", "type": "resolvfile",
                                                                        "content": "/etc/resolv.conf"}]))
         self.assertIn("redis.address", self.messages({"redis.address": "/var/run/configd.socket"}))
-        self.assertNotIn("redis.address", self.messages({"redis.address": "/var/run/redis/redis.sock"}))
+        for address, refused in (("127.0.0.1:6379", False), ("mymaster", False), ("/var/run/redis/redis.sock", False),
+                                 ("/var/run/redis/redis.sock/", True), ("/", True)):
+            self.assertEqual("redis.address" in self.messages({"redis.address": address}), refused, address)
         self.assertIn("redis.sentinelAddresses", self.messages({"redis.address": "m", "redis.sentinelAddresses": "s:1,/x"}))
         self.assertIn("redis.password", self.messages({"redis.address": "r:6379", "redis.password": "file:/etc/master.passwd"}))
+        self.assertIn("redis.sentinelPassword", self.messages({"redis.address": "m", "redis.sentinelPassword": "file:///etc/master.passwd"}))
         # the server could read any file Blocky can, as root; PostgreSQL reads the files its options name
         for kind, target in (("mysql", "u:p@tcp(db)/b?allowAllFiles=true"), ("postgresql", "postgres://u@db/b?sslkey=/root/k.pem"),
                              ("timescale", "host=db sslrootcert=/etc/master.passwd")):

@@ -140,8 +140,11 @@ blocking:
 {% if dg %}
   denylists:
 {% for grp in dg %}
-    {{ q(grp) }}:
-{% for b in dl if b.enabled == '1' and b.group == grp %}
+{# an entry without a source only defines its group, which may hold no entries #}
+{% set entries = [] %}
+{% for b in dl if b.enabled == '1' and b.group == grp and b.source %}{% do entries.append(b) %}{% endfor %}
+    {{ q(grp) }}:{{ ' []' if not entries else '' }}
+{% for b in entries %}
 {% if is_path(b.source)|trim == 'True' %}
       - {{ q(b.source) }}
 {% else %}

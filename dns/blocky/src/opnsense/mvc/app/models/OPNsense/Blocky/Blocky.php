@@ -43,8 +43,6 @@ class Blocky extends BaseModel
 {
     /* Blocky runs as root, so a file it reads from disk lives in the plugin's own directory */
     public const HOSTS_FILES = ['/etc/hosts'];
-    /* the socket the Redis plugin (databases/redis) opens */
-    public const REDIS_SOCKETS = ['/var/run/redis/redis.sock'];
     /* the grid sections an import replaces */
     public const IMPORT_ARRAYS = ['upstreams', 'bootstrap', 'denylists', 'allowlists', 'clientprofiles', 'customdns',
         'conditional', 'customdnsrewrite', 'conditionalrewrite', 'clientgroups', 'clientlookupclients', 'schedules'];
@@ -229,19 +227,6 @@ class Blocky extends BaseModel
             }
         }
 
-        /* Blocky compiles the cache exclusions with Go's RE2 only once it serves, and exits on one it cannot */
-        if ($validateFullModel || $this->general->cacheExclude->isFieldChanged()) {
-            foreach (explode(',', (string)$this->general->cacheExclude) as $entry) {
-                if (!self::isRegex(substr(trim($entry), 1, -1))) {
-                    $messages->appendMessage(new Message(
-                        gettext('Enter each pattern in Go syntax, without lookaround or backreferences.'),
-                        'general.cacheExclude'
-                    ));
-                    break;
-                }
-            }
-        }
-
         /* Blocky exits when it cannot read the certificate it is pointed at */
         if ($validateFullModel || $this->general->certificate->isFieldChanged()) {
             $refid = (string)$this->general->certificate;
@@ -249,17 +234,6 @@ class Blocky extends BaseModel
                 $messages->appendMessage(new Message(
                     gettext('This certificate is missing or has no private key.'),
                     'general.certificate'
-                ));
-            }
-        }
-
-        /* Blocky reads a secret from the file a file: value names, as root */
-        foreach (['redis.password', 'redis.sentinelPassword', 'queryLog.target'] as $ref) {
-            $node = $this->getNodeByReference($ref);
-            if (($validateFullModel || $node->isFieldChanged()) && !self::isAllowedSecret($node->getValue())) {
-                $messages->appendMessage(new Message(
-                    gettext('A file: value must name a file in /usr/local/etc/blocky/secrets.'),
-                    $ref
                 ));
             }
         }
@@ -277,31 +251,8 @@ class Blocky extends BaseModel
             }
         }
 
-        /* Blocky connects to a Unix socket as root, so only network addresses and the Redis
-         * plugin's socket are taken */
-        if (
-            ($validateFullModel || $this->redis->address->isFieldChanged()) &&
-            !self::isAllowedRedisAddress((string)$this->redis->address)
-        ) {
-            $messages->appendMessage(new Message(
-                gettext('Enter a host and port, or the Redis plugin socket /var/run/redis/redis.sock.'),
-                'redis.address'
-            ));
-        }
-        if ($validateFullModel || $this->redis->sentinelAddresses->isFieldChanged()) {
-            foreach (explode(',', (string)$this->redis->sentinelAddresses) as $address) {
-                if (self::isSocket(trim($address))) {
-                    $messages->appendMessage(new Message(
-                        gettext('Enter hosts and ports, not Unix sockets.'),
-                        'redis.sentinelAddresses'
-                    ));
-                    break;
-                }
-            }
-        }
-
-        /* a list or hosts file on disk must be one the plugin keeps, or the system hosts file; a row is
-         * checked whenever it changes, so switching one on that an upgrade switched off checks it too */
+        /* a list on disk must be one the plugin keeps; a row is checked whenever it changes, so switching
+         * one on that an upgrade switched off checks it too */
         foreach (['denylists', 'allowlists'] as $section) {
             foreach ($this->$section->iterateItems() as $item) {
                 if (
@@ -312,17 +263,6 @@ class Blocky extends BaseModel
                         gettext('A file must be in /usr/local/etc/blocky/lists.'),
                         $item->source->__reference
                     ));
-                }
-            }
-        }
-        if ($validateFullModel || $this->hostsFile->sources->isFieldChanged()) {
-            foreach (explode(',', (string)$this->hostsFile->sources) as $source) {
-                if (!self::isAllowedFile(trim($source), self::HOSTS_FILES)) {
-                    $messages->appendMessage(new Message(
-                        gettext('A file must be /etc/hosts or in /usr/local/etc/blocky/lists.'),
-                        'hostsFile.sources'
-                    ));
-                    break;
                 }
             }
         }
@@ -498,22 +438,6 @@ class Blocky extends BaseModel
     }
 
     /**
-     * Would Blocky read this address as a Unix socket? It does for a leading slash.
-     */
-    public static function isSocket($address)
-    {
-        return substr((string)$address, 0, 1) === '/';
-    }
-
-    /**
-     * Is this Redis address a network address, or the Redis plugin's own socket?
-     */
-    public static function isAllowedRedisAddress($address)
-    {
-        return !self::isSocket($address) || in_array((string)$address, self::REDIS_SOCKETS, true);
-    }
-
-    /**
      * Does this database target leave files alone? MySQL's allowAllFiles lets the server read any file,
      * and PostgreSQL reads the files these options name, as root; a file: value is root's own. Matched
      * after URL decoding, as PostgreSQL decodes a URL's option names.
@@ -608,19 +532,6 @@ class Blocky extends BaseModel
         }
         return strpos((string)$target, 'tcp://') === 0 &&
             preg_match('/^(\[[^\[\]]+\]|[^:\[\]]+):[^:\[\]]+$/D', substr((string)$target, strlen('tcp://'))) === 1;
-    }
-
-    /**
-     * Would Go's RE2 compile this pattern? It has no lookaround, backreferences, atomic groups,
-     * possessive quantifiers or recursion, which PCRE has; past those, PCRE's verdict stands in for it.
-     */
-    private static function isRegex($pattern)
-    {
-        if (preg_match('/\(\?(<?[=!]|>|R|\(|[0-9])|\\\\[1-9gkGZ]|[*+?}]\+/', $pattern)) {
-            return false;
-        }
-        /* a delimiter no setting can hold, as they refuse control characters */
-        return @preg_match("\x01{$pattern}\x01u", '') !== false;
     }
 
     /**

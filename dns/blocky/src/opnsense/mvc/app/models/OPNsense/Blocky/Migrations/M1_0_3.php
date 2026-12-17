@@ -58,14 +58,15 @@ class M1_0_3 extends BaseModelMigration
             }
         }
 
-        if (!Blocky::isAllowedRedisAddress((string)$model->redis->address)) {
+        $address = (string)$model->redis->address;
+        if (substr($address, 0, 1) === '/' && $address !== '/var/run/redis/redis.sock') {
             $model->redis->address = '';
             /* Redis cannot be required without an address */
             $model->redis->required = '0';
         }
         $sentinels = array_map('trim', explode(',', (string)$model->redis->sentinelAddresses));
         $sentinels = array_filter($sentinels, function ($address) {
-            return $address !== '' && !Blocky::isSocket($address);
+            return $address !== '' && $address[0] !== '/';
         });
         $model->redis->sentinelAddresses = implode(',', $sentinels);
 
