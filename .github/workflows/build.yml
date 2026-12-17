@@ -60,9 +60,10 @@ jobs:
       - name: CI script tests
         run: python3 -m unittest discover -s tools/tests -p 'test_*.py'
       # the scripts carry no annotations, so check the bodies rather than the signatures
+      # mypy pinned: a release with new checks would fail pushes that change no script
       - name: Python types
         run: |
-          pip install --quiet mypy
+          pip install --quiet mypy==2.4.1
           mypy --ignore-missing-imports --check-untyped-defs \
             dns/blocky/src/opnsense/scripts/OPNsense/Blocky/import_config.py \
             sysutils/notify/src/opnsense/scripts/OPNsense/Notify/chart.py \
